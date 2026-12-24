@@ -1,0 +1,101 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection fiscalDatasets (ID: {year}_{chunkType}) -> server-managed fiscal year dataset chunks (meta, projects, vouchers, advances, compare).
+// - Collection accessControl (ID: settings) -> server-managed RBAC users list (email, name, role: admin|specialist|leader, units, active).
+// - Collection datasetBackups (ID: {year}_{ts}_{rand}) -> server-managed gzip+base64 rollback backups (max 5 per year).
+// - Collection auditLogs (ID: {ts}_{rand}) -> server-managed security and publish audit trail.
+// - Collection userWorkspaces (ID: {uid}) -> ownerId: string (required, immutable, == workspaceId, size <= 128),
+//   email: string (optional, valid email, size <= 200), activeYear: int (required, 2020..2100),
+//   activeUnit: string (optional, size <= 32), outputUnit: int (required, in [1, 1000, 1000000, 1000000000]),
+//   reportDate: string (optional, size <= 32), manualAdj: map (optional, keys <= 300),
+//   manualNote: map (optional, keys <= 300), appliedCodes: map (optional, keys <= 300),
+//   snapshots: list (optional, size <= 50), updatedAt: string (required, size <= 64).
+//
+// Access Matrix:
+// - fiscalDatasets/{docId} -> get/list/create/update/delete: server-only via backend REST with GCP IAM (all client access denied).
+// - accessControl/{docId} -> get/list/create/update/delete: server-only via backend REST with GCP IAM (all client access denied).
+// - datasetBackups/{docId} -> get/list/create/update/delete: server-only via backend REST with GCP IAM (all client access denied).
+// - auditLogs/{docId} -> get/list/create/update/delete: server-only via backend REST with GCP IAM (all client access denied).
+// - userWorkspaces/{workspaceId} -> get: owner only (request.auth.uid == workspaceId, verified non-anonymous); list: denied;
+//   create: owner only with ownerId == workspaceId, email bound to token, valid schema;
+//   update: owner only with immutable ownerId == workspaceId, email bound to token, valid schema; delete: denied.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmailOrEmpty(email) {
+      return email is string
+        && (email == '' || email == request.auth.token.email);
+    }
+
+    function isValidUserWorkspace(data) {
+      return data.keys().hasAll(['ownerId', 'activeYear', 'outputUnit', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'email', 'activeYear', 'activeUnit', 'outputUnit',
+          'reportDate', 'manualAdj', 'manualNote', 'appliedCodes', 'snapshots', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128
+        && (!('email' in data) || isValidEmailOrEmpty(data.email))
+        && data.activeYear is int && data.activeYear >= 2020 && data.activeYear <= 2100
+        && (!('activeUnit' in data) || (data.activeUnit is string && data.activeUnit.size() <= 32))
+        && data.outputUnit is int && data.outputUnit in [1, 1000, 1000000, 1000000000]
+        && (!('reportDate' in data) || (data.reportDate is string && data.reportDate.size() <= 32))
+        && (!('manualAdj' in data) || (data.manualAdj is map && data.manualAdj.keys().size() <= 300))
+        && (!('manualNote' in data) || (data.manualNote is map && data.manualNote.keys().size() <= 300))
+        && (!('appliedCodes' in data) || (data.appliedCodes is map && data.appliedCodes.keys().size() <= 300))
+        && (!('snapshots' in data) || (data.snapshots is list && data.snapshots.size() <= 50))
+        && data.updatedAt is string && data.updatedAt.size() <= 64
+        && data.updatedAt.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$');
+    }
+
+    // Server-owned datasets, RBAC config, rollback backups, and audit logs (no direct client access)
+    match /fiscalDatasets/{docId} {
+      allow read, write: if false;
+    }
+
+    match /accessControl/{docId} {
+      allow read, write: if false;
+    }
+
+    match /datasetBackups/{docId} {
+      allow read, write: if false;
+    }
+
+    match /auditLogs/{docId} {
+      allow read, write: if false;
+    }
+
+    // Per-user private workspace preferences, snapshots, and manual adjustments
+    match /userWorkspaces/{workspaceId} {
+      allow get: if isOwner(workspaceId);
+      allow list: if false;
+      allow create: if isOwner(workspaceId)
+        && request.resource.data.ownerId == workspaceId
+        && isValidUserWorkspace(request.resource.data);
+      allow update: if isOwner(workspaceId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && request.resource.data.ownerId == workspaceId
+        && isValidUserWorkspace(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Default deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

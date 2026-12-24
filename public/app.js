@@ -1,0 +1,1891 @@
+import {
+  initFirebaseClient,
+  signInWithGoogle,
+  signOutUser,
+  watchAuth,
+  subscribeUserWorkspace,
+  saveUserWorkspace,
+} from './firebase-client.js';
+import { BCVDTCharts } from './charts.js';
+
+const OFFLINE = typeof window !== 'undefined' ? (window.__BCVDT_OFFLINE_ADAPTER__ || null) : null;
+const UNIT_LABELS = { 1: 'Đồng', 1000: 'Nghìn đồng', 1000000: 'Triệu đồng', 1000000000: 'Tỷ đồng' };
+const TREASURY_UNIT_NAMES = {
+  nv1: 'KV VII - NV1', gd1: 'PGD số 1', gd2: 'PGD số 2',
+  gd4: 'PGD số 4', gd5: 'PGD số 5', gd6: 'PGD số 6', gd7: 'PGD số 7',
+};
+const SOURCE_META = [
+  { key: 'xdcb', label: 'Nguồn XDCB (42–62)', color: '#0284c7' },
+  { key: 'ht', label: 'Cấp trên hỗ trợ (43–63)', color: '#6366f1' },
+  { key: 'dat', label: 'Nguồn đất (44–64)', color: '#0f766e' },
+  { key: 'xoso', label: 'Nguồn xổ số (45–65)', color: '#f59e0b' },
+  { key: 'duphong', label: 'Nguồn dự phòng (49)', color: '#ef4444' },
+  { key: 'oda', label: 'Vốn nước ngoài (53)', color: '#10b981' },
+  { key: 'vaylai', label: 'Nguồn vay lại (54)', color: '#8b5cf6' },
+  { key: 'other', label: 'Nguồn khác', color: '#64748b' },
+  { key: 'ctmtqg', label: 'CTMTQG (lọc cột R)', color: '#ec4899' },
+];
+const DRILL_SOURCES = SOURCE_META.filter((m) => m.key !== 'ctmtqg');
+
+const state = {
+  user: null,
+  accessControl: null,
+  rbacDraft: [],
+  fbAuth: null,
+  workspaceUnsub: null,
+  activeTab: 'dashboard',
+  repSub: 'summary',
+  sumView: 'inv',
+  hopView: 'kd',
+  recSub: 'compare',
+  procSub: 'tools',
+  adminTab: 'users',
+  deckOpen: false,
+  deckSlide: 0,
+  availableYears: [2026],
+  activeYear: 2026,
+  activeUnit: 'nv1',
+  baseUnitFactor: 1000000,
+  outputUnit: 1000000,
+  reportDate: '24/12/2026',
+  advRefDate: '2026-12-24',
+  meta: {},
+  auditStats: {},
+  segNames: [],
+  segValues: [],
+  investorsOrder: [],
+  projects: [],
+  khvRows: [],
+  c301: [],
+  c205a: [],
+  f53: [],
+  sourceBreakdown: {},
+  advanceSummary: [],
+  cmpSources: { tabmis: {}, thbc: {} },
+  compareNotes: {},
+  expandedCompare: new Set(),
+  periodNotes: {},
+  snapshots: [],
+  manualAdj: {},
+  manualNote: {},
+  appliedCodes: {},
+  coaFilters: Array(10).fill(''),
+  stagedPreview: null,
+  workspaceLoaded: false,
+};
+state.coaFilters[2] = '2';
+
+// ================= HELPERS =================
+function normKey(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+function tokens(s) {
+  const stop = new Set(['du', 'an', 'dau', 'tu', 'xay', 'dung', 'cong', 'trinh', 'tinh', 'thai', 'nguyen', 'bac', 'kan', 'huyen', 'xa', 'thi', 'tran', 'phuong', 'cua', 'va', 'cac', 'cho', 'tai', 'giai', 'doan', 'nam', 'so', 'khu', 'vuc']);
+  return new Set(normKey(s).split(' ').filter((t) => t.length > 1 && !stop.has(t)));
+}
+function jaccard(a, b) {
+  const ta = tokens(a), tb = tokens(b);
+  if (!ta.size || !tb.size) return 0;
+  let inter = 0;
+  ta.forEach((x) => { if (tb.has(x)) inter++; });
+  return inter / Math.max(ta.size, tb.size);
+}
+function projKey(p) { return p.code ? `C:${p.code}` : `N:${normKey(p.name)}`; }
+function toDisplay(valMillion) { return (Number(valMillion) || 0) * (state.baseUnitFactor / state.outputUnit); }
+function toDisplayFromVnd(valVnd) { return (Number(valVnd) || 0) / state.outputUnit; }
+function fmtNum(valMillion, dec = null) {
+  const v = toDisplay(valMillion);
+  const d = dec !== null ? dec : (state.outputUnit >= 1000000000 ? 2 : (state.outputUnit <= 1000 ? 0 : 1));
+  return v.toLocaleString('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+function fmtVnd(valVnd) {
+  const v = toDisplayFromVnd(valVnd);
+  const d = state.outputUnit >= 1000000000 ? 2 : (state.outputUnit <= 1000 ? 0 : 1);
+  return v.toLocaleString('vi-VN', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+function fmtPct(tt, khv) {
+  if (!khv || Math.abs(khv) < 1e-9) return '—';
+  return ((tt / khv) * 100).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%';
+}
+function pctVal(tt, khv) { return (!khv || Math.abs(khv) < 1e-9) ? null : (tt / khv) * 100; }
+function escapeHtml(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function shortInvName(n) {
+  return String(n || '')
+    .replace('Ban Quản lý dự án đầu tư xây dựng công trình ', 'BQLDA ')
+    .replace('Ban Quản lý dự án đầu tư xây dựng các công trình ', 'BQLDA ')
+    .replace('Ban Quản lý các dự án ', 'BQLDA ')
+    .replace('tỉnh Thái Nguyên', 'TN');
+}
+function parseIsoOrVnDate(s) {
+  if (!s) return null;
+  if (s instanceof Date) return s;
+  const iso = String(s).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  const vn = String(s).match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+  if (vn) return new Date(Number(vn[3]), Number(vn[2]) - 1, Number(vn[1]));
+  return null;
+}
+function fmtDateVN(d) {
+  if (!d || Number.isNaN(d.getTime())) return '';
+  return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+}
+function tinhSoThang(d1, d2) {
+  if (!d1 || !d2) return 0;
+  let m = (d2.getFullYear() - d1.getFullYear()) * 12 + (d2.getMonth() - d1.getMonth());
+  if (d2.getDate() < d1.getDate()) m -= 1;
+  return Math.max(0, m);
+}
+function recomputeAdvanceRow(row, refDate, fiscalYear) {
+  if (!Array.isArray(row.lots) || !row.lots.length) return row;
+  const isCur = String(row.namKHV || '').trim() === String(fiscalYear);
+  let du = 0, u3 = 0, m36c = 0, m36p = 0, m69c = 0, m69p = 0, o9c = 0, o9p = 0;
+  let oldest = null, maxM = 0;
+  for (const lot of row.lots) {
+    const dt = parseIsoOrVnDate(lot[0]);
+    const rem = Number(lot[1]) || 0;
+    if (rem <= 0.01) continue;
+    du += rem;
+    if (dt && (!oldest || dt < oldest)) oldest = dt;
+    const mo = dt ? tinhSoThang(dt, refDate) : 0;
+    if (mo > maxM) maxM = mo;
+    if (mo < 3) u3 += rem;
+    else if (mo < 6) { if (isCur) m36c += rem; else m36p += rem; }
+    else if (mo < 9) { if (isCur) m69c += rem; else m69p += rem; }
+    else { if (isCur) o9c += rem; else o9p += rem; }
+  }
+  return {
+    ...row,
+    ngayBD: oldest ? fmtDateVN(oldest) : row.ngayBD,
+    du: Math.round(du), u3: Math.round(u3),
+    m36c: Math.round(m36c), m36p: Math.round(m36p),
+    m69c: Math.round(m69c), m69p: Math.round(m69p),
+    o9c: Math.round(o9c), o9p: Math.round(o9p),
+    months: maxM,
+  };
+}
+function showToast(msg, type = 'success') {
+  const el = document.createElement('div');
+  const cls = type === 'error' ? 'toast-err' : (type === 'warn' ? 'toast-warn' : 'toast-ok');
+  el.className = `toast-item ${cls}`;
+  el.textContent = msg;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 3400);
+}
+function appendLog(msg) {
+  const log = document.getElementById('proc-log');
+  if (!log) return;
+  const d = document.createElement('div');
+  d.textContent = `[${new Date().toLocaleTimeString('vi-VN')}] ${msg}`;
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+function downloadBase64Xlsx(base64, filename) {
+  const bin = atob(base64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  const blob = new Blob([arr], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+function downloadTextFile(text, filename, mime = 'text/html;charset=utf-8') {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// Self-contained Excel SpreadsheetML multi-sheet export (works 100% offline with zero CDN!)
+function exportMultiSheetExcel(sheets, filename) {
+  const xmlEsc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const wsXml = sheets.map(({ name, rows }) => {
+    const safeName = xmlEsc(String(name).slice(0, 31));
+    const rXml = rows.map((row, ri) => {
+      const cells = (row || []).map((val) => {
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          return `<Cell ss:StyleID="num"><Data ss:Type="Number">${val}</Data></Cell>`;
+        }
+        const st = ri === 0 ? ' ss:StyleID="hdr"' : '';
+        return `<Cell${st}><Data ss:Type="String">${xmlEsc(val)}</Data></Cell>`;
+      }).join('');
+      return `<Row>${cells}</Row>`;
+    }).join('');
+    return `<Worksheet ss:Name="${safeName}"><Table>${rXml}</Table></Worksheet>`;
+  }).join('');
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<?mso-application progid="Excel.Sheet"?>
+<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+  <Styles>
+    <Style ss:ID="hdr"><Font ss:Bold="1"/></Style>
+    <Style ss:ID="num"><NumberFormat ss:Format="#,##0.##"/></Style>
+  </Styles>
+  ${wsXml}
+</Workbook>`;
+  const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename.replace(/\.xlsx$/i, '.xls');
+  document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+
+// ================= ANTI-COPY & WATERMARK =================
+function applyWatermark(label) {
+  const layer = document.getElementById('watermark-layer');
+  if (!layer) return;
+  const txt = `${label} • BCVDT • ${new Date().toLocaleDateString('vi-VN')}`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="380" height="220"><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" transform="rotate(-24 190 110)" fill="#0f172a" font-family="Arial,sans-serif" font-size="13" font-weight="700">${txt.replace(/[<>&]/g, '')}</text></svg>`;
+  layer.style.backgroundImage = `url("data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}")`;
+}
+
+function installCopyGuards() {
+  document.addEventListener('contextmenu', (e) => {
+    if (!['INPUT', 'TEXTAREA'].includes(e.target.tagName)) {
+      e.preventDefault();
+      showToast('Chức năng sao chép trực tiếp đã bị hạn chế. Vui lòng dùng nút Xuất Excel chính thức.', 'warn');
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (state.deckOpen) {
+      if (e.key === 'Escape') { closeDeck(); return; }
+      if (e.key === 'ArrowRight') { setDeckSlide(state.deckSlide + 1); return; }
+      if (e.key === 'ArrowLeft') { setDeckSlide(state.deckSlide - 1); return; }
+    }
+    const tag = e.target?.tagName || '';
+    const inInput = tag === 'INPUT' || tag === 'TEXTAREA';
+    const key = (e.key || '').toLowerCase();
+    if (
+      e.key === 'F12' ||
+      ((e.ctrlKey || e.metaKey) && e.shiftKey && ['i', 'j', 'c'].includes(key)) ||
+      ((e.ctrlKey || e.metaKey) && ['u', 's', 'p'].includes(key)) ||
+      (!inInput && (e.ctrlKey || e.metaKey) && key === 'c')
+    ) {
+      e.preventDefault();
+      showToast('Thao tác đã bị chặn theo chính sách bảo mật nội bộ BCVDT.', 'warn');
+    }
+  });
+}
+
+// ================= AUTHENTICATED FETCH & WORKSPACE SYNC =================
+async function apiFetch(url, options = {}) {
+  if (OFFLINE) return OFFLINE.apiFetch(url, options);
+  const user = state.fbAuth?.currentUser;
+  if (!user) throw new Error('Chưa đăng nhập.');
+  const token = await user.getIdToken();
+  const headers = { ...(options.headers || {}), Authorization: `Bearer ${token}` };
+  const res = await fetch(url, { ...options, headers });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Lỗi máy chủ (${res.status})`);
+  return data;
+}
+
+async function persistWorkspace() {
+  const payload = {
+    activeYear: state.activeYear,
+    activeUnit: state.activeUnit,
+    outputUnit: state.outputUnit,
+    reportDate: state.reportDate,
+    manualAdj: state.manualAdj,
+    manualNote: state.manualNote,
+    appliedCodes: state.appliedCodes,
+    snapshots: state.snapshots,
+  };
+  if (OFFLINE) { OFFLINE.saveWorkspace(payload); return; }
+  const u = state.fbAuth?.currentUser;
+  if (!u || !state.workspaceLoaded) return;
+  try {
+    await saveUserWorkspace(u.uid, u.email, payload);
+  } catch (err) {
+    console.warn('Workspace sync failed:', err.message);
+  }
+}
+
+// ================= DATA SCOPING & CONSISTENT METRICS =================
+function getScopedProjects() {
+  if (state.activeUnit === 'ALL') return state.projects;
+  return state.projects.filter((p) => (p.unit || 'nv1') === state.activeUnit);
+}
+function getScopedC301() {
+  if (state.activeUnit === 'ALL') return state.c301;
+  return state.c301.filter((v) => (v.u || 'nv1') === state.activeUnit);
+}
+function getScopedAdvancesLive() {
+  const base = state.activeUnit === 'ALL'
+    ? state.advanceSummary
+    : state.advanceSummary.filter((a) => (a.unit || 'nv1') === state.activeUnit);
+  const refDate = parseIsoOrVnDate(state.advRefDate) || parseIsoOrVnDate(state.meta.advance_ref_date) || new Date(state.activeYear, 11, 24);
+  return base.map((r) => recomputeAdvanceRow(r, refDate, state.activeYear));
+}
+function getCtmtqgMap() {
+  const m = {};
+  for (const v of getScopedC301()) {
+    if (v.s?.[7] && !['0', '00', '000', '0000'].includes(v.s[7])) {
+      const code = v.c || v.s[3];
+      if (code) m[code] = (m[code] || 0) + (Number(v.a) || 0);
+    }
+  }
+  return m;
+}
+function getProjectMetrics(p, planType = 'ALL', srcType = 'ALL', ctmtMap = null) {
+  const adj = Number(state.manualAdj[projKey(p)] || 0);
+  let khv = 0, tt = 0;
+  if (srcType === 'ALL') {
+    if (planType === 'CURRENT') { khv = p.khv26; tt = p.tt26 + adj; }
+    else if (planType === 'KD') { khv = p.khv25; tt = p.tt25; }
+    else { khv = p.khv26 + p.khv25; tt = p.tt26 + p.tt25 + adj; }
+  } else if (srcType === 'dat') {
+    if (planType === 'KD') { khv = 0; tt = 0; }
+    else { khv = p.khv26_dat; tt = p.tt26_dat; }
+  } else if (srcType === 'ctmtqg') {
+    const cAmt = ctmtMap ? (ctmtMap[p.code] || 0) : (getCtmtqgMap()[p.code] || 0);
+    const baseKhv = planType === 'CURRENT' ? p.khv26 : (planType === 'KD' ? p.khv25 : (p.khv26 + p.khv25));
+    khv = cAmt > 0 ? baseKhv : 0; tt = cAmt;
+  } else {
+    const sVal = p.src && p.src[srcType] ? p.src[srcType] : 0;
+    const baseKhv = planType === 'CURRENT' ? p.khv26 : (planType === 'KD' ? p.khv25 : (p.khv26 + p.khv25));
+    khv = sVal > 0 ? baseKhv : 0; tt = sVal;
+  }
+  return { khv, tt, rem: khv - tt, pct: pctVal(tt, khv), adj };
+}
+
+function getInvestorTotals(hideZero = true, filterFn = null) {
+  const map = {};
+  getScopedProjects().forEach((p) => {
+    if (filterFn && !filterFn(p)) return;
+    const adj = Number(state.manualAdj[projKey(p)] || 0);
+    const khv = p.khv25 + p.khv26, tt = p.tt25 + p.tt26 + adj;
+    if (hideZero && Math.abs(khv) < 1e-9 && Math.abs(tt) < 1e-9) return;
+    if (!map[p.investor]) map[p.investor] = { name: p.investor, cnt: 0, khvKd: 0, khv26: 0, ttKd: 0, tt26: 0 };
+    map[p.investor].cnt++;
+    map[p.investor].khvKd += p.khv25; map[p.investor].khv26 += p.khv26;
+    map[p.investor].ttKd += p.tt25; map[p.investor].tt26 += p.tt26 + adj;
+  });
+  return Object.values(map).map((x) => ({
+    ...x,
+    totKhv: x.khvKd + x.khv26,
+    totTt: x.ttKd + x.tt26,
+    rem: (x.khvKd + x.khv26) - (x.ttKd + x.tt26),
+    pct: (x.khvKd + x.khv26) > 0 ? (x.ttKd + x.tt26) / (x.khvKd + x.khv26) : -1,
+  }));
+}
+
+function computeUnitComparison() {
+  const byU = {};
+  for (const p of state.projects) {
+    const u = p.unit || 'nv1';
+    if (!byU[u]) byU[u] = { unit: u, label: TREASURY_UNIT_NAMES[u] || u.toUpperCase(), cnt: 0, khv: 0, tt: 0 };
+    const adj = Number(state.manualAdj[projKey(p)] || 0);
+    byU[u].cnt++;
+    byU[u].khv += (p.khv25 || 0) + (p.khv26 || 0);
+    byU[u].tt += (p.tt25 || 0) + (p.tt26 || 0) + adj;
+  }
+  const order = ['nv1', 'gd1', 'gd2', 'gd4', 'gd5', 'gd6', 'gd7'];
+  return order.filter((u) => byU[u]).map((u) => byU[u]);
+}
+
+// ================= ROLE-AWARE UI & HEADER =================
+function applyRoleUI() {
+  const u = state.user;
+  if (!u) return;
+  const roleBadge = document.getElementById('hdr-role-badge');
+  roleBadge.classList.remove('hidden', 'role-admin', 'role-specialist', 'role-leader');
+  if (u.isAdmin) { roleBadge.textContent = 'Quản trị viên'; roleBadge.classList.add('role-admin'); }
+  else if (u.isLeader) { roleBadge.textContent = 'Lãnh đạo'; roleBadge.classList.add('role-leader'); }
+  else { roleBadge.textContent = 'Chuyên viên'; roleBadge.classList.add('role-specialist'); }
+
+  document.getElementById('btn-admin-modal').classList.toggle('hidden', !u.isAdmin || Boolean(OFFLINE));
+  document.getElementById('nav-tab-process').classList.toggle('hidden', u.isLeader);
+  document.getElementById('proc-khv-card').classList.toggle('hidden', !u.isAdmin || Boolean(OFFLINE));
+  document.getElementById('proc-specialist-banner').classList.toggle('hidden', !u.isSpecialist);
+  document.querySelectorAll('.admin-only-btn').forEach((b) => b.classList.toggle('hidden', !u.isAdmin || Boolean(OFFLINE)));
+
+  // Period commentary editable for Admin & Leader
+  const canEditPeriod = u.isAdmin || u.isLeader;
+  document.getElementById('btn-save-period-note').classList.toggle('hidden', !canEditPeriod);
+  document.getElementById('period-commentary').readOnly = !canEditPeriod;
+  document.getElementById('period-recommendations').readOnly = !canEditPeriod;
+}
+
+function syncHeaderAndControls() {
+  const yr = state.activeYear;
+  const uLbl = UNIT_LABELS[state.outputUnit];
+  document.getElementById('global-output-unit').value = String(state.outputUnit);
+  document.querySelectorAll('.unit-lbl').forEach((el) => (el.textContent = uLbl));
+
+  const yrSel = document.getElementById('global-year');
+  yrSel.innerHTML = state.availableYears.map((y) => `<option value="${y}" ${y === yr ? 'selected' : ''}>${y}</option>`).join('');
+
+  const units = state.meta.units?.length ? state.meta.units : [
+    { id: 'nv1', label: 'KV VII - NV1 (Khớp KHV chuẩn)' },
+    { id: 'ALL', label: 'Toàn Khu vực VII (NV1 + 6 PGD)' },
+  ];
+  if (!units.some((u) => u.id === state.activeUnit)) state.activeUnit = units[0].id;
+  const uSel = document.getElementById('global-unit');
+  uSel.innerHTML = units.map((u) => `<option value="${u.id}" ${u.id === state.activeUnit ? 'selected' : ''}>${escapeHtml(u.label)}</option>`).join('');
+
+  const curUnitObj = units.find((u) => u.id === state.activeUnit) || units[0];
+  const scoped = getScopedProjects();
+  const invCnt = new Set(scoped.map((p) => p.investor)).size;
+  const advCnt = getScopedAdvancesLive().length;
+  document.getElementById('hdr-unit-badge').textContent = `${curUnitObj?.label || state.activeUnit} · Niên độ ${yr}`;
+  document.getElementById('hdr-date-badge').textContent = `Số liệu: ${state.reportDate}`;
+  document.getElementById('hdr-counts-badge').textContent = `${invCnt} CĐT · ${scoped.length} dự án · ${advCnt} nhóm tạm ứng`;
+  document.getElementById('hop-btn-cur').textContent = `2. KHV ${yr}`;
+  document.getElementById('hop-report-date').value = state.reportDate;
+  document.getElementById('snap-date-input').value = state.reportDate;
+  document.getElementById('adv-ref-date').value = state.advRefDate || state.meta.advance_ref_date || `${yr}-12-24`;
+  document.getElementById('period-note-date-lbl').textContent = state.reportDate;
+}
+
+// ================= TAB 1: DASHBOARD =================
+function populateDashFilters() {
+  const scoped = getScopedProjects();
+  const invSel = document.getElementById('dash-investor');
+  const curInv = invSel.value || 'ALL';
+  const present = [...new Set(scoped.map((p) => p.investor))];
+  const ordered = [
+    ...state.investorsOrder.filter((i) => present.includes(i)),
+    ...present.filter((i) => !state.investorsOrder.includes(i)),
+  ];
+  invSel.innerHTML =
+    `<option value="ALL">Tất cả Chủ đầu tư (${ordered.length})</option>` +
+    ordered.map((i) => `<option value="${escapeHtml(i)}">${escapeHtml(i)}</option>`).join('');
+  invSel.value = ordered.includes(curInv) ? curInv : 'ALL';
+  populateDashProjectSelect();
+}
+function populateDashProjectSelect() {
+  const inv = document.getElementById('dash-investor').value;
+  const projSel = document.getElementById('dash-project');
+  const cur = projSel.value || 'ALL';
+  const list = getScopedProjects().filter((p) => inv === 'ALL' || p.investor === inv);
+  projSel.innerHTML =
+    `<option value="ALL">Tất cả dự án (${list.length})</option>` +
+    list.map((p) => `<option value="${escapeHtml(projKey(p))}">${escapeHtml(p.name.length > 72 ? p.name.slice(0, 72) + '…' : p.name)}</option>`).join('');
+  if ([...projSel.options].some((o) => o.value === cur)) projSel.value = cur;
+}
+function heatCell(tt, khv) {
+  if (!khv || Math.abs(khv) < 1e-9) return `<td class="center"><span class="heat-box heat-na">—</span></td>`;
+  const p = (tt / khv) * 100;
+  const cls = p >= 80 ? 'heat-hi' : p >= 50 ? 'heat-mid' : p >= 25 ? 'heat-low' : 'heat-bad';
+  return `<td class="center"><span class="heat-box ${cls} tabular-nums">${p.toFixed(1)}%</span></td>`;
+}
+
+function getSourceBreakdownItems(rows, invFilter, projFilter, srcType) {
+  const isScoped = invFilter !== 'ALL' || projFilter !== 'ALL' || state.activeUnit !== 'nv1';
+  const dynBreak = { xdcb: 0, ht: 0, dat: 0, xoso: 0, duphong: 0, oda: 0, vaylai: 0, other: 0, ctmtqg: 0 };
+  if (!isScoped && state.sourceBreakdown) {
+    Object.assign(dynBreak, state.sourceBreakdown);
+  } else {
+    const ctmtMap = getCtmtqgMap();
+    rows.forEach((p) => {
+      for (const k of ['xdcb', 'ht', 'dat', 'xoso', 'duphong', 'oda', 'vaylai', 'other']) {
+        if (p.src && p.src[k]) dynBreak[k] += p.src[k];
+      }
+      if (p.code && ctmtMap[p.code]) dynBreak.ctmtqg += ctmtMap[p.code];
+    });
+  }
+  return SOURCE_META.map((m) => ({ ...m, val: dynBreak[m.key] || 0 })).filter((x) => x.val > 0 || srcType === x.key);
+}
+
+function renderDashboard() {
+  const invFilter = document.getElementById('dash-investor').value;
+  const projFilter = document.getElementById('dash-project').value;
+  const planType = document.getElementById('dash-plan-type').value;
+  const srcType = document.getElementById('dash-source-type').value;
+  const hideZero = document.getElementById('dash-hide-zero').checked;
+  const uLbl = UNIT_LABELS[state.outputUnit];
+  const ctmtMap = getCtmtqgMap();
+
+  document.getElementById('kpi-khv-sub').textContent = `ĐVT: ${uLbl}`;
+  document.getElementById('chart-unit-lbl-1').textContent = `ĐVT: ${uLbl}`;
+
+  const rows = getScopedProjects().filter((p) => (invFilter === 'ALL' || p.investor === invFilter) && (projFilter === 'ALL' || projKey(p) === projFilter));
+  let totKhv = 0, totTt = 0, zeroWithTt = 0;
+  const byInv = {};
+  const slowList = [];
+  rows.forEach((p) => {
+    const m = getProjectMetrics(p, planType, srcType, ctmtMap);
+    if (Math.abs(m.khv) < 1e-9 && Math.abs(m.tt) > 1e-6) zeroWithTt++;
+    if (hideZero && Math.abs(m.khv) < 1e-9 && Math.abs(m.tt) < 1e-9) return;
+    totKhv += m.khv; totTt += m.tt;
+    if (m.khv > 0 && (m.tt / m.khv) < 0.5) slowList.push({ p, m });
+    if (!byInv[p.investor]) byInv[p.investor] = { name: p.investor, khv: 0, tt: 0, cnt: 0, kdK: 0, kdT: 0, dK: 0, dT: 0, kK: 0, kT: 0 };
+    const g = byInv[p.investor];
+    g.khv += m.khv; g.tt += m.tt; g.cnt++;
+    g.kdK += p.khv25; g.kdT += p.tt25; g.dK += p.khv26_dat; g.dT += p.tt26_dat; g.kK += p.khv26_khac; g.kT += p.tt26_khac + m.adj;
+  });
+  const overallPct = totKhv > 0 ? (totTt / totKhv) * 100 : 0;
+
+  document.getElementById('kpi-khv').textContent = fmtNum(totKhv);
+  document.getElementById('kpi-tt').textContent = fmtNum(totTt);
+  document.getElementById('kpi-rem').textContent = fmtNum(totKhv - totTt);
+  document.getElementById('kpi-pct').textContent = totKhv > 0 ? `${overallPct.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%` : '—';
+  document.getElementById('kpi-pct-bar').style.width = `${Math.min(Math.max(overallPct, 0), 100)}%`;
+
+  const alertBanner = document.getElementById('dash-alert-banner');
+  if (zeroWithTt > 0) {
+    alertBanner.classList.remove('hidden');
+    document.getElementById('dash-alert-text').textContent = `⚠ Phát hiện ${zeroWithTt} dự án không có KHV (= 0) nhưng vẫn có số liệu thanh toán ≠ 0. Vui lòng kiểm tra ở tab Đối chiếu & So sánh.`;
+  } else alertBanner.classList.add('hidden');
+
+  const invList = Object.values(byInv).filter((x) => x.khv > 0 || x.tt > 0);
+  const topByKhv = [...invList].sort((a, b) => b.khv - a.khv).slice(0, 10);
+  const topByPct = [...invList].filter((x) => x.khv > 0).sort((a, b) => (b.tt / b.khv) - (a.tt / a.khv)).slice(0, 12);
+
+  BCVDTCharts.drawStackedBar(
+    document.getElementById('chart-investor-stack'),
+    topByKhv.map((x) => shortInvName(x.name)),
+    topByKhv.map((x) => Number(toDisplay(x.tt).toFixed(2))),
+    topByKhv.map((x) => Number(toDisplay(Math.max(x.khv - x.tt, 0)).toFixed(2))),
+    uLbl
+  );
+
+  const srcItems = getSourceBreakdownItems(rows, invFilter, projFilter, srcType);
+  BCVDTCharts.drawDonut(document.getElementById('chart-source-donut'), srcItems, `${srcItems.length} nguồn`);
+  document.getElementById('source-breakdown-list').innerHTML = srcItems
+    .map((x) => `<div class="breakdown-row"><span style="display:flex;align-items:center;gap:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><span class="breakdown-dot" style="background:${x.color}"></span>${escapeHtml(x.label)}</span><strong class="tabular-nums">${fmtNum(x.val)}</strong></div>`)
+    .join('');
+
+  const snaps = [...state.snapshots].sort((a, b) => a.date.split('/').reverse().join('').localeCompare(b.date.split('/').reverse().join('')));
+  BCVDTCharts.drawLine(
+    document.getElementById('chart-timeseries'),
+    snaps.map((s) => s.date),
+    snaps.map((s) => (s.khv > 0 ? Number(((s.tt / s.khv) * 100).toFixed(2)) : 0)),
+    95
+  );
+  document.getElementById('snap-list').innerHTML = snaps
+    .map((s) => `<span class="snap-chip"><strong>${escapeHtml(s.date)}</strong>: ${s.khv > 0 ? ((s.tt / s.khv) * 100).toFixed(2) : '0'}% ${snaps.length > 1 ? `<button data-del-snap="${escapeHtml(s.id)}" type="button">×</button>` : ''}</span>`)
+    .join('');
+  document.querySelectorAll('[data-del-snap]').forEach((b) =>
+    b.addEventListener('click', () => {
+      state.snapshots = state.snapshots.filter((s) => s.id !== b.dataset.delSnap);
+      persistWorkspace(); renderDashboard(); showToast('Đã xóa mốc thời gian.');
+    })
+  );
+
+  BCVDTCharts.drawHorizontalPct(
+    document.getElementById('chart-investor-pct'),
+    topByPct.map((x) => shortInvName(x.name)),
+    topByPct.map((x) => Number(((x.tt / x.khv) * 100).toFixed(2)))
+  );
+
+  const lowInv = [...invList].filter((x) => x.khv > 0 && (x.tt / x.khv) < 0.5).sort((a, b) => (b.khv - b.tt) - (a.khv - a.tt)).slice(0, 5);
+  document.getElementById('dash-highlights').innerHTML = `
+    <div class="hl-box hl-teal">
+      <div style="font-weight:700;margin-bottom:4px;">Đơn vị dẫn đầu tỷ lệ giải ngân</div>
+      <div>${topByPct[0] ? `${escapeHtml(topByPct[0].name)} — <strong>${((topByPct[0].tt / topByPct[0].khv) * 100).toFixed(2)}%</strong>` : '—'}</div>
+    </div>
+    <div class="hl-box hl-amber">
+      <div style="font-weight:700;margin-bottom:4px;">Các CĐT còn tồn vốn lớn (&lt;50%)</div>
+      <div>${lowInv.length ? lowInv.map((x) => `<div style="margin-bottom:6px;">• <strong>${escapeHtml(x.name)}</strong><br/><span style="margin-left:10px;">${((x.tt / x.khv) * 100).toFixed(2)}% · còn lại ${fmtNum(x.khv - x.tt)} ${uLbl}</span></div>`).join('') : 'Tất cả đơn vị có KHV đều đạt ≥ 50%.'}</div>
+    </div>
+  `;
+
+  const hmList = [...invList].sort((a, b) => (b.khv ? b.tt / b.khv : -1) - (a.khv ? a.tt / a.khv : -1));
+  document.getElementById('heatmap-tbody').innerHTML = hmList
+    .map((x, idx) => `<tr><td class="center text-muted tabular-nums">${idx + 1}</td><td style="font-weight:600;">${escapeHtml(x.name)}</td><td class="num" style="font-weight:600;">${fmtNum(x.khv)}</td>${heatCell(x.tt, x.khv)}${heatCell(x.dT, x.dK)}${heatCell(x.kT, x.kK)}${heatCell(x.kdT, x.kdK)}</tr>`)
+    .join('');
+
+  // Unit comparison (NV1 & PGDs)
+  const unitComp = computeUnitComparison();
+  const unitCard = document.getElementById('dash-unit-comp-card');
+  if (unitComp.length > 1) {
+    unitCard.classList.remove('hidden');
+    BCVDTCharts.drawUnitComparison(
+      document.getElementById('chart-unit-comp'),
+      unitComp.map((x) => ({ label: x.label.replace('KV VII - ', ''), khv: toDisplay(x.khv), tt: toDisplay(x.tt) })),
+      uLbl
+    );
+    document.getElementById('unit-comp-tbody').innerHTML = unitComp
+      .map((x) => `<tr><td style="font-weight:600;">${escapeHtml(x.label)}</td><td class="center tabular-nums">${x.cnt}</td><td class="num">${fmtNum(x.khv)}</td><td class="num text-teal" style="font-weight:600;">${fmtNum(x.tt)}</td><td class="num" style="font-weight:700;">${x.khv > 0 ? fmtPct(x.tt, x.khv) : '<span class="pill pill-indigo">Ngoài KHV</span>'}</td></tr>`)
+      .join('');
+  } else unitCard.classList.add('hidden');
+
+  // Top 10 Slow Projects (<50% sorted by largest remaining KHV)
+  const topSlow = slowList.sort((a, b) => b.m.rem - a.m.rem).slice(0, 10);
+  document.getElementById('slow-projects-tbody').innerHTML = topSlow
+    .map(({ p, m }, idx) => `<tr><td class="center text-muted">${idx + 1}</td><td style="font-weight:600;">${escapeHtml(p.name)}</td><td class="mono">${escapeHtml(p.code || '—')}</td><td>${escapeHtml(shortInvName(p.investor))}</td><td class="num">${fmtNum(m.khv)}</td><td class="num text-teal">${fmtNum(m.tt)}</td><td class="num text-rose" style="font-weight:700;">${fmtNum(m.rem)}</td><td class="num text-amber" style="font-weight:700;">${fmtPct(m.tt, m.khv)}</td></tr>`)
+    .join('') || `<tr><td colspan="8" class="center text-muted" style="padding:16px;">Không có dự án nào có KHV > 0 giải ngân dưới 50%.</td></tr>`;
+
+  // Period notes for current reportDate
+  const pNote = state.periodNotes[state.reportDate] || {};
+  document.getElementById('period-commentary').value = pNote.commentary || '';
+  document.getElementById('period-recommendations').value = pNote.recommendations || '';
+  document.getElementById('period-note-meta').textContent = pNote.updatedBy
+    ? `Cập nhật gần nhất bởi ${pNote.updatedBy} lúc ${new Date(pNote.updatedAt).toLocaleString('vi-VN')}`
+    : 'Hiển thị tự động trên Slide 4 khi trình chiếu và in PDF A4 ngang.';
+}
+
+// ================= TAB 2: BÁO CÁO GIẢI NGÂN (100% CROSS-TAB PARITY) =================
+function renderSummary() {
+  const yr = state.activeYear, q = normKey(document.getElementById('sum-search').value);
+  const sortBy = document.getElementById('sum-sort').value, hideZero = document.getElementById('sum-hide-zero').checked;
+  const uLbl = UNIT_LABELS[state.outputUnit];
+  const thead = document.getElementById('sum-thead'), tbody = document.getElementById('sum-tbody');
+  document.getElementById('sum-view-inv').classList.toggle('active', state.sumView === 'inv');
+  document.getElementById('sum-view-proj').classList.toggle('active', state.sumView === 'proj');
+
+  if (state.sumView === 'inv') {
+    let list = getInvestorTotals(hideZero).filter((x) => !q || normKey(x.name).includes(q));
+    if (sortBy === 'pct_desc') list.sort((a, b) => b.pct - a.pct);
+    if (sortBy === 'khv_desc') list.sort((a, b) => b.totKhv - a.totKhv);
+    if (sortBy === 'rem_desc') list.sort((a, b) => b.rem - a.rem);
+    if (sortBy === 'tt_desc') list.sort((a, b) => b.totTt - a.totTt);
+    const s = list.reduce((a, x) => ({ cnt: a.cnt + x.cnt, kd: a.kd + x.khvKd, k26: a.k26 + x.khv26, tkd: a.tkd + x.ttKd, t26: a.t26 + x.tt26 }), { cnt: 0, kd: 0, k26: 0, tkd: 0, t26: 0 });
+    thead.innerHTML = `<tr><th class="center">TT</th><th>Tên Chủ đầu tư</th><th class="center">Số DA</th><th class="num">Tổng KHV (${uLbl})</th><th class="num">KHV Kéo dài</th><th class="num">KHV ${yr}</th><th class="num">Tổng TT (${uLbl})</th><th class="num">Còn lại</th><th class="num">Tỷ lệ</th></tr>`;
+    tbody.innerHTML =
+      `<tr class="row-total"><td></td><td>TỔNG SỐ</td><td class="center tabular-nums">${s.cnt}</td><td class="num">${fmtNum(s.kd + s.k26)}</td><td class="num">${fmtNum(s.kd)}</td><td class="num">${fmtNum(s.k26)}</td><td class="num text-teal">${fmtNum(s.tkd + s.t26)}</td><td class="num">${fmtNum((s.kd + s.k26) - (s.tkd + s.t26))}</td><td class="num text-teal">${fmtPct(s.tkd + s.t26, s.kd + s.k26)}</td></tr>` +
+      list.map((x, idx) => `<tr><td class="center text-muted">${idx + 1}</td><td style="font-weight:600;">${escapeHtml(x.name)}</td><td class="center tabular-nums">${x.cnt}</td><td class="num" style="font-weight:600;">${fmtNum(x.totKhv)}</td><td class="num">${fmtNum(x.khvKd)}</td><td class="num">${fmtNum(x.khv26)}</td><td class="num text-teal" style="font-weight:600;">${fmtNum(x.totTt)}</td><td class="num">${fmtNum(x.rem)}</td><td class="num ${x.pct >= 0.8 ? 'text-emerald' : x.pct >= 0.5 ? 'text-teal' : 'text-amber'}" style="font-weight:700;">${fmtPct(x.totTt, x.totKhv)}</td></tr>`).join('');
+  } else {
+    let list = getScopedProjects()
+      .map((p) => ({ p, m: getProjectMetrics(p, 'ALL', 'ALL') }))
+      .filter(({ p, m }) => (!hideZero || Math.abs(m.khv) > 1e-9 || Math.abs(m.tt) > 1e-9) && (!q || normKey(`${p.name} ${p.code} ${p.investor}`).includes(q)));
+    if (sortBy === 'pct_desc') list.sort((a, b) => (b.m.pct ?? -1) - (a.m.pct ?? -1));
+    if (sortBy === 'khv_desc') list.sort((a, b) => b.m.khv - a.m.khv);
+    if (sortBy === 'rem_desc') list.sort((a, b) => b.m.rem - a.m.rem);
+    if (sortBy === 'tt_desc') list.sort((a, b) => b.m.tt - a.m.tt);
+    thead.innerHTML = `<tr><th class="center">TT</th><th>Tên dự án</th><th>Mã DA</th><th>Chủ đầu tư</th><th class="num">Tổng KHV (${uLbl})</th><th class="num">Tổng TT (${uLbl})</th><th class="num">Còn lại</th><th class="num">Tỷ lệ</th></tr>`;
+    tbody.innerHTML = list.map(({ p, m }, idx) => {
+      const w = Math.abs(m.khv) < 1e-9 && Math.abs(m.tt) > 1e-6;
+      return `<tr class="${w ? 'row-warn' : ''}"><td class="center text-muted">${idx + 1}</td><td style="font-weight:600;">${escapeHtml(p.name)}${p.outsideKhv ? ` <span class="pill pill-indigo">${escapeHtml(p.unit.toUpperCase())}</span>` : ''}${w ? ` <span class="pill pill-rose">Chưa có KHV</span>` : ''}</td><td class="mono">${escapeHtml(p.code || '—')}</td><td>${escapeHtml(p.investor)}</td><td class="num">${fmtNum(m.khv)}</td><td class="num text-teal" style="font-weight:600;">${fmtNum(m.tt)}</td><td class="num">${fmtNum(m.rem)}</td><td class="num" style="font-weight:700;">${fmtPct(m.tt, m.khv)}</td></tr>`;
+    }).join('');
+  }
+}
+
+function buildGroupsOrdered(filterFn) {
+  const scoped = getScopedProjects(), map = {};
+  scoped.forEach((p) => { if (!filterFn(p)) return; if (!map[p.investor]) map[p.investor] = []; map[p.investor].push(p); });
+  const order = [...state.investorsOrder, ...Object.keys(map).filter((k) => !state.investorsOrder.includes(k))];
+  return order.filter((inv) => map[inv] && map[inv].length).map((inv) => [inv, map[inv]]);
+}
+function matchHopSourceMode(p, ctmtMap = null) {
+  const mode = document.getElementById('hop-source-mode').value;
+  if (mode === 'ALL') return true;
+  if (mode === 'ctmtqg') return Boolean(p.code && (ctmtMap ? ctmtMap[p.code] : getCtmtqgMap()[p.code]));
+  if (mode === 'dat') return Math.abs(p.khv26_dat) > 1e-6 || Math.abs(p.tt26_dat) > 1e-6 || (p.src && p.src.dat > 0);
+  return Boolean(p.src && Math.abs(p.src[mode] || 0) > 1e-6);
+}
+function pTt26Adj(p) { return (p.tt26 || 0) + Number(state.manualAdj[projKey(p)] || 0); }
+
+function renderHop() {
+  const yr = state.activeYear, uLbl = UNIT_LABELS[state.outputUnit];
+  const dStr = document.getElementById('hop-report-date').value || state.reportDate;
+  const srcModeLbl = document.getElementById('hop-source-mode').selectedOptions[0].text;
+  const ctmtMap = getCtmtqgMap();
+  state.reportDate = dStr;
+  document.querySelectorAll('.hop-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.hopView === state.hopView));
+  const thead = document.getElementById('hop-thead'), tbody = document.getElementById('hop-tbody');
+
+  if (state.hopView === 'kd') {
+    document.getElementById('hop-preview-title').textContent = `BÁO CÁO SỐ LIỆU GIẢI NGÂN KHV KÉO DÀI (${yr - 1} → ${yr})`;
+    document.getElementById('hop-preview-sub').textContent = `(Số liệu đến ngày ${dStr}) — Nguồn: ${srcModeLbl} — ĐVT: ${uLbl}`;
+    const groups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (Math.abs(p.khv25) > 1e-9 || Math.abs(p.tt25) > 1e-9));
+    const tk = groups.flatMap((g) => g[1]).reduce((a, p) => a + p.khv25, 0);
+    const tt = groups.flatMap((g) => g[1]).reduce((a, p) => a + p.tt25, 0);
+    thead.innerHTML = `<tr><th class="center">TT</th><th>Dự án / Chủ đầu tư</th><th class="center">Mã DA</th><th class="num">KHV kéo dài</th><th class="num">Thanh toán KD</th><th class="num">Còn lại</th><th class="num">Tỷ lệ</th><th>Ghi chú</th></tr>`;
+    let html = `<tr class="row-total"><td></td><td>TỔNG SỐ</td><td></td><td class="num">${fmtNum(tk)}</td><td class="num text-teal">${fmtNum(tt)}</td><td class="num">${fmtNum(tk - tt)}</td><td class="num text-teal">${fmtPct(tt, tk)}</td><td></td></tr>`;
+    groups.forEach(([inv, arr], gi) => {
+      const gk = arr.reduce((a, p) => a + p.khv25, 0), gt = arr.reduce((a, p) => a + p.tt25, 0);
+      html += `<tr class="row-group"><td class="center">${gi + 1}</td><td>${escapeHtml(inv)}</td><td></td><td class="num">${fmtNum(gk)}</td><td class="num">${fmtNum(gt)}</td><td class="num">${fmtNum(gk - gt)}</td><td class="num">${fmtPct(gt, gk)}</td><td></td></tr>`;
+      arr.forEach((p, pi) => { html += `<tr><td class="center text-muted">${pi + 1}</td><td style="padding-left:20px;">${escapeHtml(p.name)}</td><td class="center mono">${escapeHtml(p.code || '')}</td><td class="num">${fmtNum(p.khv25)}</td><td class="num">${fmtNum(p.tt25)}</td><td class="num">${fmtNum(p.khv25 - p.tt25)}</td><td class="num">${fmtPct(p.tt25, p.khv25)}</td><td class="text-muted">${escapeHtml(state.manualNote[projKey(p)] || p.note || '')}</td></tr>`; });
+    });
+    tbody.innerHTML = html;
+  } else if (state.hopView === 'cur') {
+    document.getElementById('hop-preview-title').textContent = `BÁO CÁO SỐ LIỆU GIẢI NGÂN KHV NĂM ${yr}`;
+    document.getElementById('hop-preview-sub').textContent = `(Số liệu đến ngày ${dStr}) — Nguồn: ${srcModeLbl} — ĐVT: ${uLbl}`;
+    const groups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (Math.abs(p.khv26) > 1e-9 || Math.abs(pTt26Adj(p)) > 1e-9));
+    const tot = groups.flatMap((g) => g[1]).reduce((a, p) => {
+      const t26 = pTt26Adj(p), tk = p.tt26_khac + Number(state.manualAdj[projKey(p)] || 0);
+      return { k: a.k + p.khv26, kd: a.kd + p.khv26_dat, kk: a.kk + p.khv26_khac, t: a.t + t26, td: a.td + p.tt26_dat, tk: a.tk + tk };
+    }, { k: 0, kd: 0, kk: 0, t: 0, td: 0, tk: 0 });
+    thead.innerHTML = `<tr><th rowspan="2" class="center">TT</th><th rowspan="2">Dự án / Chủ đầu tư</th><th rowspan="2" class="center">Mã DA</th><th colspan="3" class="center">KHV ${yr}</th><th colspan="3" class="center bg-teal-soft">Thanh toán ${yr}</th><th colspan="3" class="center bg-amber-soft">Còn lại</th><th rowspan="2" class="num">Tỷ lệ</th></tr><tr><th class="num">Tổng</th><th class="num">Đất</th><th class="num">Khác</th><th class="num bg-teal-soft">Tổng</th><th class="num bg-teal-soft">Đất</th><th class="num bg-teal-soft">Khác</th><th class="num bg-amber-soft">Tổng</th><th class="num bg-amber-soft">Đất</th><th class="num bg-amber-soft">Khác</th></tr>`;
+    let html = `<tr class="row-total"><td></td><td>TỔNG SỐ</td><td></td><td class="num">${fmtNum(tot.k)}</td><td class="num">${fmtNum(tot.kd)}</td><td class="num">${fmtNum(tot.kk)}</td><td class="num text-teal">${fmtNum(tot.t)}</td><td class="num">${fmtNum(tot.td)}</td><td class="num">${fmtNum(tot.tk)}</td><td class="num">${fmtNum(tot.k - tot.t)}</td><td class="num">${fmtNum(tot.kd - tot.td)}</td><td class="num">${fmtNum(tot.kk - tot.tk)}</td><td class="num text-teal">${fmtPct(tot.t, tot.k)}</td></tr>`;
+    groups.forEach(([inv, arr], gi) => {
+      const g = arr.reduce((a, p) => {
+        const t26 = pTt26Adj(p), tk = p.tt26_khac + Number(state.manualAdj[projKey(p)] || 0);
+        return { k: a.k + p.khv26, kd: a.kd + p.khv26_dat, kk: a.kk + p.khv26_khac, t: a.t + t26, td: a.td + p.tt26_dat, tk: a.tk + tk };
+      }, { k: 0, kd: 0, kk: 0, t: 0, td: 0, tk: 0 });
+      html += `<tr class="row-group"><td class="center">${gi + 1}</td><td>${escapeHtml(inv)}</td><td></td><td class="num">${fmtNum(g.k)}</td><td class="num">${fmtNum(g.kd)}</td><td class="num">${fmtNum(g.kk)}</td><td class="num">${fmtNum(g.t)}</td><td class="num">${fmtNum(g.td)}</td><td class="num">${fmtNum(g.tk)}</td><td class="num">${fmtNum(g.k - g.t)}</td><td class="num">${fmtNum(g.kd - g.td)}</td><td class="num">${fmtNum(g.kk - g.tk)}</td><td class="num">${fmtPct(g.t, g.k)}</td></tr>`;
+      arr.forEach((p, pi) => {
+        const t26 = pTt26Adj(p), tk = p.tt26_khac + Number(state.manualAdj[projKey(p)] || 0);
+        html += `<tr><td class="center text-muted">${pi + 1}</td><td style="padding-left:18px;">${escapeHtml(p.name)}</td><td class="center mono">${escapeHtml(p.code || '')}</td><td class="num">${fmtNum(p.khv26)}</td><td class="num">${fmtNum(p.khv26_dat)}</td><td class="num">${fmtNum(p.khv26_khac)}</td><td class="num">${fmtNum(t26)}</td><td class="num">${fmtNum(p.tt26_dat)}</td><td class="num">${fmtNum(tk)}</td><td class="num">${fmtNum(p.khv26 - t26)}</td><td class="num">${fmtNum(p.khv26_dat - p.tt26_dat)}</td><td class="num">${fmtNum(p.khv26_khac - tk)}</td><td class="num">${fmtPct(t26, p.khv26)}</td></tr>`;
+      });
+    });
+    tbody.innerHTML = html;
+  } else if (state.hopView === 'in') {
+    document.getElementById('hop-preview-title').textContent = `CHI TIẾT GIẢI NGÂN TỪNG DỰ ÁN NĂM ${yr}`;
+    document.getElementById('hop-preview-sub').textContent = `(Số liệu đến ngày ${dStr}) — Nguồn: ${srcModeLbl} — ĐVT: ${uLbl}`;
+    const groups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap));
+    const tot = groups.flatMap((g) => g[1]).reduce((a, p) => ({ kd: a.kd + p.khv25, k26: a.k26 + p.khv26, tkd: a.tkd + p.tt25, t26: a.t26 + pTt26Adj(p) }), { kd: 0, k26: 0, tkd: 0, t26: 0 });
+    thead.innerHTML = `<tr><th rowspan="2" class="center">TT</th><th rowspan="2">Dự án / Đơn vị</th><th rowspan="2" class="center">Mã DA</th><th rowspan="2" class="num">KH ĐTC ${yr}</th><th colspan="2" class="center">Trong đó</th><th rowspan="2" class="num">Tổng TT</th><th colspan="2" class="center bg-teal-soft">Trong đó</th><th rowspan="2" class="num">Tỷ lệ</th><th rowspan="2">Ghi chú</th></tr><tr><th class="num">KHV KD</th><th class="num">KHV ${yr}</th><th class="num bg-teal-soft">TT KD</th><th class="num bg-teal-soft">TT ${yr}</th></tr>`;
+    let html = `<tr class="row-total"><td></td><td>TỔNG SỐ</td><td></td><td class="num">${fmtNum(tot.kd + tot.k26)}</td><td class="num">${fmtNum(tot.kd)}</td><td class="num">${fmtNum(tot.k26)}</td><td class="num text-teal">${fmtNum(tot.tkd + tot.t26)}</td><td class="num">${fmtNum(tot.tkd)}</td><td class="num">${fmtNum(tot.t26)}</td><td class="num text-teal">${fmtPct(tot.tkd + tot.t26, tot.kd + tot.k26)}</td><td></td></tr>`;
+    groups.forEach(([inv, arr], gi) => {
+      const g = arr.reduce((a, p) => ({ kd: a.kd + p.khv25, k26: a.k26 + p.khv26, tkd: a.tkd + p.tt25, t26: a.t26 + pTt26Adj(p) }), { kd: 0, k26: 0, tkd: 0, t26: 0 });
+      html += `<tr class="row-group"><td class="center">${gi + 1}</td><td>${escapeHtml(inv)}</td><td></td><td class="num">${fmtNum(g.kd + g.k26)}</td><td class="num">${fmtNum(g.kd)}</td><td class="num">${fmtNum(g.k26)}</td><td class="num">${fmtNum(g.tkd + g.t26)}</td><td class="num">${fmtNum(g.tkd)}</td><td class="num">${fmtNum(g.t26)}</td><td class="num">${fmtPct(g.tkd + g.t26, g.kd + g.k26)}</td><td></td></tr>`;
+      arr.forEach((p, pi) => {
+        const t26 = pTt26Adj(p);
+        html += `<tr><td class="center text-muted">${pi + 1}</td><td style="padding-left:18px;">${escapeHtml(p.name)}</td><td class="center mono">${escapeHtml(p.code || '')}</td><td class="num">${fmtNum(p.khv25 + p.khv26)}</td><td class="num">${fmtNum(p.khv25)}</td><td class="num">${fmtNum(p.khv26)}</td><td class="num">${fmtNum(p.tt25 + t26)}</td><td class="num">${fmtNum(p.tt25)}</td><td class="num">${fmtNum(t26)}</td><td class="num">${fmtPct(p.tt25 + t26, p.khv25 + p.khv26)}</td><td class="text-muted">${escapeHtml(state.manualNote[projKey(p)] || p.note || '')}</td></tr>`;
+      });
+    });
+    tbody.innerHTML = html;
+  } else {
+    document.getElementById('hop-preview-title').textContent = `TỔNG HỢP GIẢI NGÂN THEO CHỦ ĐẦU TƯ NĂM ${yr}`;
+    document.getElementById('hop-preview-sub').textContent = `(Số liệu đến ngày ${dStr}) — Nguồn: ${srcModeLbl} — ĐVT: ${uLbl}`;
+    const list = getInvestorTotals(true, (p) => matchHopSourceMode(p, ctmtMap)).sort((a, b) => b.pct - a.pct);
+    const s = list.reduce((a, x) => ({ cnt: a.cnt + x.cnt, kd: a.kd + x.khvKd, k26: a.k26 + x.khv26, tkd: a.tkd + x.ttKd, t26: a.t26 + x.tt26 }), { cnt: 0, kd: 0, k26: 0, tkd: 0, t26: 0 });
+    thead.innerHTML = `<tr><th rowspan="2" class="center">TT</th><th rowspan="2">Tên cơ quan, đơn vị</th><th rowspan="2" class="center">Số DA</th><th rowspan="2" class="num">Tổng KH ${yr}</th><th colspan="2" class="center">Trong đó</th><th rowspan="2" class="num">Tổng TT</th><th colspan="2" class="center bg-teal-soft">Trong đó</th><th rowspan="2" class="num">Tỷ lệ</th></tr><tr><th class="num">KHV KD</th><th class="num">KHV ${yr}</th><th class="num bg-teal-soft">TT KD</th><th class="num bg-teal-soft">TT ${yr}</th></tr>`;
+    tbody.innerHTML =
+      `<tr class="row-total"><td></td><td>TỔNG SỐ</td><td class="center">${s.cnt}</td><td class="num">${fmtNum(s.kd + s.k26)}</td><td class="num">${fmtNum(s.kd)}</td><td class="num">${fmtNum(s.k26)}</td><td class="num text-teal">${fmtNum(s.tkd + s.t26)}</td><td class="num">${fmtNum(s.tkd)}</td><td class="num">${fmtNum(s.t26)}</td><td class="num text-teal">${fmtPct(s.tkd + s.t26, s.kd + s.k26)}</td></tr>` +
+      list.map((x, idx) => `<tr><td class="center text-muted">${idx + 1}</td><td style="font-weight:600;">${escapeHtml(x.name)}</td><td class="center">${x.cnt}</td><td class="num">${fmtNum(x.totKhv)}</td><td class="num">${fmtNum(x.khvKd)}</td><td class="num">${fmtNum(x.khv26)}</td><td class="num text-teal" style="font-weight:600;">${fmtNum(x.totTt)}</td><td class="num">${fmtNum(x.ttKd)}</td><td class="num">${fmtNum(x.tt26)}</td><td class="num" style="font-weight:700;">${fmtPct(x.totTt, x.totKhv)}</td></tr>`).join('');
+  }
+}
+
+function exportAll4SheetsWorkbook() {
+  const yr = state.activeYear, dStr = document.getElementById('hop-report-date').value || state.reportDate;
+  const uLbl = UNIT_LABELS[state.outputUnit];
+  const ctmtMap = getCtmtqgMap();
+  const f = (v) => Number(toDisplay(v).toFixed(state.outputUnit >= 1000000000 ? 4 : 2));
+  const r2 = (t, k) => (k ? Number((t / k).toFixed(4)) : 0);
+
+  const kdGroups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (Math.abs(p.khv25) > 1e-9 || Math.abs(p.tt25) > 1e-9));
+  const kdTot = kdGroups.flatMap((g) => g[1]).reduce((a, p) => ({ k: a.k + p.khv25, t: a.t + p.tt25 }), { k: 0, t: 0 });
+  const aoaKD = [
+    ['TT', 'Dự án / Chủ đầu tư', 'Mã DA', `KHV kéo dài (${uLbl})`, 'Thanh toán KD', 'KHV còn lại', 'Tỷ lệ', 'Ghi chú'],
+    ['', 'TỔNG SỐ', '', f(kdTot.k), f(kdTot.t), f(kdTot.k - kdTot.t), r2(kdTot.t, kdTot.k), ''],
+  ];
+  kdGroups.forEach(([inv, arr], gi) => {
+    const g = arr.reduce((a, p) => ({ k: a.k + p.khv25, t: a.t + p.tt25 }), { k: 0, t: 0 });
+    aoaKD.push([gi + 1, inv, '', f(g.k), f(g.t), f(g.k - g.t), r2(g.t, g.k), '']);
+    arr.forEach((p, pi) => aoaKD.push([pi + 1, p.name, p.code || '', f(p.khv25), f(p.tt25), f(p.khv25 - p.tt25), r2(p.tt25, p.khv25), state.manualNote[projKey(p)] || p.note || '']));
+  });
+
+  const curGroups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (Math.abs(p.khv26) > 1e-9 || Math.abs(pTt26Adj(p)) > 1e-9));
+  const curTot = curGroups.flatMap((g) => g[1]).reduce((a, p) => {
+    const t26 = pTt26Adj(p), tk = p.tt26_khac + Number(state.manualAdj[projKey(p)] || 0);
+    return { k: a.k + p.khv26, kd: a.kd + p.khv26_dat, kk: a.kk + p.khv26_khac, t: a.t + t26, td: a.td + p.tt26_dat, tk: a.tk + tk };
+  }, { k: 0, kd: 0, kk: 0, t: 0, td: 0, tk: 0 });
+  const aoaCur = [
+    ['TT', 'Dự án / Chủ đầu tư', 'Mã DA', `KHV ${yr} (${uLbl})`, 'KHV Đất', 'KHV Khác', `TT ${yr}`, 'TT Đất', 'TT Khác', 'Còn lại', 'Tỷ lệ'],
+    ['', 'TỔNG SỐ', '', f(curTot.k), f(curTot.kd), f(curTot.kk), f(curTot.t), f(curTot.td), f(curTot.tk), f(curTot.k - curTot.t), r2(curTot.t, curTot.k)],
+  ];
+  curGroups.forEach(([inv, arr], gi) => {
+    const g = arr.reduce((a, p) => {
+      const t26 = pTt26Adj(p), tk = p.tt26_khac + Number(state.manualAdj[projKey(p)] || 0);
+      return { k: a.k + p.khv26, kd: a.kd + p.khv26_dat, kk: a.kk + p.khv26_khac, t: a.t + t26, td: a.td + p.tt26_dat, tk: a.tk + tk };
+    }, { k: 0, kd: 0, kk: 0, t: 0, td: 0, tk: 0 });
+    aoaCur.push([gi + 1, inv, '', f(g.k), f(g.kd), f(g.kk), f(g.t), f(g.td), f(g.tk), f(g.k - g.t), r2(g.t, g.k)]);
+    arr.forEach((p, pi) => {
+      const t26 = pTt26Adj(p), tk = p.tt26_khac + Number(state.manualAdj[projKey(p)] || 0);
+      aoaCur.push([pi + 1, p.name, p.code || '', f(p.khv26), f(p.khv26_dat), f(p.khv26_khac), f(t26), f(p.tt26_dat), f(tk), f(p.khv26 - t26), r2(t26, p.khv26)]);
+    });
+  });
+
+  const inGroups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap));
+  const inTot = inGroups.flatMap((g) => g[1]).reduce((a, p) => ({ kd: a.kd + p.khv25, k26: a.k26 + p.khv26, tkd: a.tkd + p.tt25, t26: a.t26 + pTt26Adj(p) }), { kd: 0, k26: 0, tkd: 0, t26: 0 });
+  const aoaIn = [
+    ['TT', 'Dự án / Đơn vị', 'Mã DA', `Tổng KH ${yr} (${uLbl})`, 'KHV KD', `KHV ${yr}`, 'Tổng TT', 'TT KD', `TT ${yr}`, 'Tỷ lệ', 'Ghi chú'],
+    ['', 'TỔNG SỐ', '', f(inTot.kd + inTot.k26), f(inTot.kd), f(inTot.k26), f(inTot.tkd + inTot.t26), f(inTot.tkd), f(inTot.t26), r2(inTot.tkd + inTot.t26, inTot.kd + inTot.k26), ''],
+  ];
+  inGroups.forEach(([inv, arr], gi) => {
+    const g = arr.reduce((a, p) => ({ kd: a.kd + p.khv25, k26: a.k26 + p.khv26, tkd: a.tkd + p.tt25, t26: a.t26 + pTt26Adj(p) }), { kd: 0, k26: 0, tkd: 0, t26: 0 });
+    aoaIn.push([gi + 1, inv, '', f(g.kd + g.k26), f(g.kd), f(g.k26), f(g.tkd + g.t26), f(g.tkd), f(g.t26), r2(g.tkd + g.t26, g.kd + g.k26), '']);
+    arr.forEach((p, pi) => {
+      const t26 = pTt26Adj(p);
+      aoaIn.push([pi + 1, p.name, p.code || '', f(p.khv25 + p.khv26), f(p.khv25), f(p.khv26), f(p.tt25 + t26), f(p.tt25), f(t26), r2(p.tt25 + t26, p.khv25 + p.khv26), state.manualNote[projKey(p)] || p.note || '']);
+    });
+  });
+
+  const invTotals = getInvestorTotals(true, (p) => matchHopSourceMode(p, ctmtMap)).sort((a, b) => b.pct - a.pct);
+  const s = invTotals.reduce((a, x) => ({ cnt: a.cnt + x.cnt, kd: a.kd + x.khvKd, k26: a.k26 + x.khv26, tkd: a.tkd + x.ttKd, t26: a.t26 + x.tt26 }), { cnt: 0, kd: 0, k26: 0, tkd: 0, t26: 0 });
+  const aoaInTh = [
+    ['TT', 'Tên cơ quan, đơn vị', 'Số DA', `Tổng KH ${yr} (${uLbl})`, 'KHV KD', `KHV ${yr}`, 'Tổng TT', 'TT KD', `TT ${yr}`, 'Tỷ lệ'],
+    ['', 'TỔNG SỐ', s.cnt, f(s.kd + s.k26), f(s.kd), f(s.k26), f(s.tkd + s.t26), f(s.tkd), f(s.t26), r2(s.tkd + s.t26, s.kd + s.k26)],
+    ...invTotals.map((x, idx) => [idx + 1, x.name, x.cnt, f(x.totKhv), f(x.khvKd), f(x.khv26), f(x.totTt), f(x.ttKd), f(x.tt26), r2(x.totTt, x.totKhv)]),
+  ];
+
+  exportMultiSheetExcel([
+    { name: 'KHVKD', rows: aoaKD },
+    { name: `KHV${yr}`, rows: aoaCur },
+    { name: 'in', rows: aoaIn },
+    { name: 'in th', rows: aoaInTh },
+  ], `BCVDT_Bao_cao_Hop_${yr}_${dStr.replace(/\//g, '_')}.xls`);
+  showToast('Đã xuất thành công file Excel Báo cáo Họp (4 sheet, khớp 100%)!');
+}
+
+// ================= TAB 3: DƯ TẠM ỨNG 3-6-9 (REAL-TIME DATE + CHARTS + 2-SHEET EXCEL) =================
+function getFilteredAdvances() {
+  const bucket = document.getElementById('adv-bucket').value;
+  const fHm = normKey(document.getElementById('adv-flt-hm').value);
+  const fNdkt = normKey(document.getElementById('adv-flt-ndkt').value);
+  const q = normKey(document.getElementById('adv-search').value);
+  const only9251 = document.getElementById('adv-only-9251').checked;
+
+  return getScopedAdvancesLive().filter((r) => {
+    if (only9251 && !r.is9251) return false;
+    if (bucket === 'U3' && r.u3 <= 0) return false;
+    if (bucket === 'M36' && (r.m36c + r.m36p) <= 0) return false;
+    if (bucket === 'M69' && (r.m69c + r.m69p) <= 0) return false;
+    if (bucket === 'O9' && (r.o9c + r.o9p) <= 0) return false;
+    if (bucket === 'GTE3' && (r.m36c + r.m36p + r.m69c + r.m69p + r.o9c + r.o9p) <= 0) return false;
+    if (fHm) {
+      if (fHm === 'trong') { if (r.hmTm) return false; }
+      else if (!normKey(r.hmTm).includes(fHm)) return false;
+    }
+    if (fNdkt && !normKey(r.maNDKT).includes(fNdkt)) return false;
+    if (q && !normKey(`${r.maDA} ${r.tenDA} ${r.investor || ''} ${r.hmTm} ${r.namKHV} ${r.maNDKT} ${r.ngayBD}`).includes(q)) return false;
+    return true;
+  });
+}
+
+function summarizeAdvancesForCharts(rows) {
+  const s = rows.reduce((a, r) => ({
+    du: a.du + r.du, u3: a.u3 + r.u3, m36c: a.m36c + r.m36c, m36p: a.m36p + r.m36p,
+    m69c: a.m69c + r.m69c, m69p: a.m69p + r.m69p, o9c: a.o9c + r.o9c, o9p: a.o9p + r.o9p,
+    cnt9251: a.cnt9251 + (r.is9251 ? 1 : 0),
+  }), { du: 0, u3: 0, m36c: 0, m36p: 0, m69c: 0, m69p: 0, o9c: 0, o9p: 0, cnt9251: 0 });
+
+  const byInvO9 = {};
+  for (const r of rows) {
+    const o9 = (r.o9c || 0) + (r.o9p || 0);
+    if (o9 <= 0) continue;
+    const inv = r.investor || 'Chưa xác định CĐT';
+    byInvO9[inv] = (byInvO9[inv] || 0) + o9;
+  }
+  const topO9 = Object.entries(byInvO9).sort((a, b) => b[1] - a[1]).slice(0, 10);
+  return { s, topO9 };
+}
+
+function renderAdvances() {
+  const rows = getFilteredAdvances();
+  const { s, topO9 } = summarizeAdvancesForCharts(rows);
+  const yr = state.activeYear;
+  const uLbl = UNIT_LABELS[state.outputUnit];
+
+  const baseRef = state.meta.advance_ref_date || `${yr}-12-24`;
+  document.getElementById('adv-ref-status').textContent = state.advRefDate === baseRef
+    ? `Mốc gốc (${fmtDateVN(parseIsoOrVnDate(baseRef))})`
+    : `Đã tính lại theo mốc ${fmtDateVN(parseIsoOrVnDate(state.advRefDate))}`;
+
+  document.getElementById('adv-kpi-all').textContent = fmtVnd(s.du);
+  document.getElementById('adv-kpi-count').textContent = `${rows.length.toLocaleString('vi-VN')} nhóm còn dư · ${s.cnt9251} mục NDKT 9251`;
+  document.getElementById('adv-kpi-u3').textContent = fmtVnd(s.u3);
+  document.getElementById('adv-kpi-36').textContent = fmtVnd(s.m36c + s.m36p);
+  document.getElementById('adv-kpi-36-sub').textContent = `${yr}: ${fmtVnd(s.m36c)} · Trước: ${fmtVnd(s.m36p)}`;
+  document.getElementById('adv-kpi-69').textContent = fmtVnd(s.m69c + s.m69p);
+  document.getElementById('adv-kpi-69-sub').textContent = `${yr}: ${fmtVnd(s.m69c)} · Trước: ${fmtVnd(s.m69p)}`;
+  document.getElementById('adv-kpi-o9').textContent = fmtVnd(s.o9c + s.o9p);
+  document.getElementById('adv-kpi-o9-sub').textContent = `${yr}: ${fmtVnd(s.o9c)} · Trước: ${fmtVnd(s.o9p)}`;
+  document.getElementById('adv-filtered-count').textContent = `Hiển thị ${Math.min(rows.length, 300)} / ${rows.length} dòng (Xuất Excel đủ ${rows.length} dòng)`;
+
+  BCVDTCharts.drawAdvanceAging(document.getElementById('chart-adv-aging'), [
+    { label: '< 3 tháng', cur: toDisplayFromVnd(s.u3), prior: 0, colorCur: '#0f766e', colorPrior: '#64748b' },
+    { label: '3 – < 6T', cur: toDisplayFromVnd(s.m36c), prior: toDisplayFromVnd(s.m36p), colorCur: '#10b981', colorPrior: '#047857' },
+    { label: '6 – < 9T', cur: toDisplayFromVnd(s.m69c), prior: toDisplayFromVnd(s.m69p), colorCur: '#f59e0b', colorPrior: '#b45309' },
+    { label: '≥ 9 tháng', cur: toDisplayFromVnd(s.o9c), prior: toDisplayFromVnd(s.o9p), colorCur: '#fb7185', colorPrior: '#be123c' },
+  ], uLbl);
+
+  BCVDTCharts.drawHorizontalMoney(
+    document.getElementById('chart-adv-top-o9'),
+    topO9.map(([inv]) => shortInvName(inv)),
+    topO9.map(([, val]) => Number(toDisplayFromVnd(val).toFixed(2))),
+    uLbl,
+    '#be123c'
+  );
+
+  document.getElementById('adv-tbody').innerHTML = rows.slice(0, 300).map((r) => `
+    <tr>
+      <td class="mono">${escapeHtml(r.maDA)}</td>
+      <td style="font-weight:600;max-width:220px;">${escapeHtml(r.tenDA)}</td>
+      <td style="font-size:11px;max-width:170px;">${escapeHtml(shortInvName(r.investor || 'Chưa xác định CĐT'))}</td>
+      <td style="font-size:11px;">${r.hmTm ? escapeHtml(r.hmTm) : '<span class="text-amber" style="font-style:italic;">(Trống)</span>'}</td>
+      <td class="center tabular-nums">${escapeHtml(r.namKHV)}</td>
+      <td class="center mono">${escapeHtml(r.maNDKT)}</td>
+      <td class="center">${escapeHtml(r.nguon)}</td>
+      <td class="center tabular-nums">${escapeHtml(r.ngayBD)}</td>
+      <td class="num" style="font-weight:700;background:#f8fafc;">${fmtVnd(r.du)}</td>
+      <td class="num">${r.u3 ? fmtVnd(r.u3) : '—'}</td>
+      <td class="num text-emerald">${r.m36c ? fmtVnd(r.m36c) : '—'}</td>
+      <td class="num text-emerald">${r.m36p ? fmtVnd(r.m36p) : '—'}</td>
+      <td class="num text-amber">${r.m69c ? fmtVnd(r.m69c) : '—'}</td>
+      <td class="num text-amber">${r.m69p ? fmtVnd(r.m69p) : '—'}</td>
+      <td class="num text-rose" style="font-weight:600;">${r.o9c ? fmtVnd(r.o9c) : '—'}</td>
+      <td class="num text-rose" style="font-weight:600;">${r.o9p ? fmtVnd(r.o9p) : '—'}</td>
+      <td class="center tabular-nums" style="font-weight:700;">${r.months}</td>
+      <td>${r.is9251 ? '<span class="pill pill-amber">NDKT 9251: Rà soát ngày hoàn</span>' : ''}</td>
+    </tr>
+  `).join('') || `<tr><td colspan="18" class="center text-muted" style="padding:20px;">Không có khoản dư tạm ứng khớp bộ lọc.</td></tr>`;
+}
+
+function exportAdvancesWorkbook() {
+  const rows = getFilteredAdvances(), yr = state.activeYear;
+  const refStr = fmtDateVN(parseIsoOrVnDate(state.advRefDate)) || state.advRefDate;
+  const byInv = new Map();
+  for (const r of rows) {
+    const inv = r.investor || 'Chưa xác định CĐT';
+    if (!byInv.has(inv)) byInv.set(inv, { inv, cnt: 0, du: 0, u3: 0, m36c: 0, m36p: 0, m69c: 0, m69p: 0, o9c: 0, o9p: 0, c9251: 0 });
+    const g = byInv.get(inv);
+    g.cnt++; g.du += r.du; g.u3 += r.u3; g.m36c += r.m36c; g.m36p += r.m36p;
+    g.m69c += r.m69c; g.m69p += r.m69p; g.o9c += r.o9c; g.o9p += r.o9p;
+    if (r.is9251) g.c9251++;
+  }
+  const invArr = Array.from(byInv.values()).sort((a, b) => (b.o9c + b.o9p) - (a.o9c + a.o9p));
+  const tot = invArr.reduce((a, x) => ({
+    cnt: a.cnt + x.cnt, du: a.du + x.du, u3: a.u3 + x.u3, m36c: a.m36c + x.m36c, m36p: a.m36p + x.m36p,
+    m69c: a.m69c + x.m69c, m69p: a.m69p + x.m69p, o9c: a.o9c + x.o9c, o9p: a.o9p + x.o9p, c9251: a.c9251 + x.c9251,
+  }), { cnt: 0, du: 0, u3: 0, m36c: 0, m36p: 0, m69c: 0, m69p: 0, o9c: 0, o9p: 0, c9251: 0 });
+
+  const sheetSummary = [
+    ['STT', 'Chủ đầu tư', 'Số nhóm', `Tổng dư (Đồng — chốt ${refStr})`, '< 3T', `3-<6T (${yr})`, '3-<6T (Trước)', `6-<9T (${yr})`, '6-<9T (Trước)', `>=9T (${yr})`, '>=9T (Trước)', 'Số mục NDKT 9251'],
+    ['', 'TỔNG SỐ', tot.cnt, tot.du, tot.u3, tot.m36c, tot.m36p, tot.m69c, tot.m69p, tot.o9c, tot.o9p, tot.c9251],
+    ...invArr.map((x, idx) => [idx + 1, x.inv, x.cnt, x.du, x.u3, x.m36c, x.m36p, x.m69c, x.m69p, x.o9c, x.o9p, x.c9251]),
+  ];
+  const sheetDetail = [
+    ['Đơn vị', 'Mã DA', 'Tên dự án', 'Chủ đầu tư', 'HM-TM (I)', 'Năm KHV', 'NDKT', 'Nguồn', 'Ngày BĐ', `Dư chưa TH (Đồng — chốt ${refStr})`, '< 3T', `3-<6T (${yr})`, '3-<6T (Trước)', `6-<9T (${yr})`, '6-<9T (Trước)', `>=9T (${yr})`, '>=9T (Trước)', 'Số tháng', 'Cảnh báo NDKT 9251'],
+    ...rows.map((r) => [TREASURY_UNIT_NAMES[r.unit] || r.unit, r.maDA, r.tenDA, r.investor || '', r.hmTm, r.namKHV, r.maNDKT, r.nguon, r.ngayBD, r.du, r.u3, r.m36c, r.m36p, r.m69c, r.m69p, r.o9c, r.o9p, r.months, r.is9251 ? 'NDKT 9251: rà soát ngày hoàn' : '']),
+  ];
+  exportMultiSheetExcel([
+    { name: 'Tong_hop_CDT', rows: sheetSummary },
+    { name: 'Chi_tiet_Qua_han_9251', rows: sheetDetail },
+  ], `BCVDT_DuTamUng_3_6_9_${yr}_${state.advRefDate}.xls`);
+  showToast(`Đã xuất Excel 2 sheet (${invArr.length} CĐT · ${rows.length} dòng chi tiết)!`);
+}
+
+// ================= TAB 4: ĐỐI CHIẾU & SO SÁNH (3 NGUỒN + DRILL-DOWN + GIẢI TRÌNH) =================
+function buildDrilldownHtml(p, tObj, hObj) {
+  const rows = DRILL_SOURCES.map((sm) => {
+    const dVal = Number(p.src?.[sm.key] || 0);
+    const tVal = Number(tObj?.bySource?.[sm.key]?.tt || 0);
+    const hVal = Number(hObj?.bySource?.[sm.key]?.tt || 0);
+    if (Math.abs(dVal) < 1e-6 && Math.abs(tVal) < 1e-6 && Math.abs(hVal) < 1e-6) return '';
+    const diffTm = tObj ? (dVal - tVal) : null;
+    const diffTh = hObj && Object.keys(hObj.bySource || {}).length ? (dVal - hVal) : null;
+    return `<tr>
+      <td><span class="breakdown-dot" style="background:${sm.color};margin-right:6px;"></span>${escapeHtml(sm.label)}</td>
+      <td class="num">${tObj ? fmtNum(tVal) : '—'}</td>
+      <td class="num text-teal" style="font-weight:600;">${fmtNum(dVal)}</td>
+      <td class="num">${hObj && Object.keys(hObj.bySource || {}).length ? fmtNum(hVal) : '—'}</td>
+      <td class="num ${diffTm !== null && Math.abs(diffTm) > 0.01 ? 'diff-cell' : ''}">${diffTm !== null ? fmtNum(diffTm) : '—'}</td>
+      <td class="num ${diffTh !== null && Math.abs(diffTh) > 0.01 ? 'diff-cell' : ''}">${diffTh !== null ? fmtNum(diffTh) : '—'}</td>
+    </tr>`;
+  }).filter(Boolean).join('');
+  return `<tr class="drill-row"><td colspan="14">
+    <div style="font-size:11px;font-weight:700;color:#0f766e;margin-bottom:6px;">Chi tiết đối chiếu theo Nguồn vốn — Mã DA ${escapeHtml(p.code || '—')} (${escapeHtml(TREASURY_UNIT_NAMES[p.unit || 'nv1'] || p.unit)})</div>
+    <table class="drill-table">
+      <thead><tr><th>Nhóm nguồn vốn</th><th class="num">Tabmis GN</th><th class="num">ĐTKB GN</th><th class="num">THBC GN</th><th class="num">Lệch ĐTKB − Tabmis</th><th class="num">Lệch ĐTKB − THBC</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="6" class="center text-muted">Chưa phát sinh thanh toán theo nguồn cho dự án này.</td></tr>`}</tbody>
+    </table>
+  </td></tr>`;
+}
+
+function renderCompare() {
+  const fMode = document.getElementById('cmp-filter').value;
+  const q = normKey(document.getElementById('cmp-search').value);
+  const tm = state.cmpSources.tabmis || {}, th = state.cmpSources.thbc || {};
+  const hasTm = Object.keys(tm).length > 0, hasTh = Object.keys(th).length > 0;
+  const scoped = getScopedProjects();
+  const canEditNote = !state.user?.isLeader;
+
+  document.getElementById('cmp-stat-dtkb').textContent = `Đang hiển thị ${scoped.length} dự án (${state.activeUnit.toUpperCase()}).`;
+  document.getElementById('cmp-badge-tabmis').textContent = hasTm ? 'Đã nạp' : 'Chờ bổ sung đủ file';
+  document.getElementById('cmp-stat-tabmis').textContent = hasTm ? `Đã nạp ${Object.keys(tm).length} mã dự án từ Tabmis.` : 'Chưa nạp bộ file đầy đủ — có thể tải lên tại Tab 5.';
+  document.getElementById('cmp-badge-thbc').textContent = hasTh ? 'Đã nạp' : 'Chờ bổ sung file';
+  document.getElementById('cmp-stat-thbc').textContent = hasTh ? `Đã nạp ${Object.keys(th).length} mã dự án từ THBC.` : 'Chưa có file THBC — có thể tải lên tại Tab 5.';
+
+  const rows = scoped.map((p, idx) => {
+    const dKhv = p.khv25 + p.khv26, dTt = p.tt25 + pTt26Adj(p);
+    const tObj = p.code && tm[p.code] ? tm[p.code] : null;
+    const hObj = p.code && th[p.code] ? th[p.code] : null;
+    const diffTm = tObj ? (dTt - (tObj.tt || 0)) : null;
+    const diffTh = hObj ? (dTt - (hObj.tt || 0)) : null;
+    let hasDiff = false;
+    if (tObj && (Math.abs((tObj.khv || 0) - dKhv) > 0.01 || Math.abs(diffTm) > 0.01)) hasDiff = true;
+    if (hObj && (Math.abs((hObj.khv || 0) - dKhv) > 0.01 || Math.abs(diffTh) > 0.01)) hasDiff = true;
+    return { idx: idx + 1, p, dKhv, dTt, tObj, hObj, diffTm, diffTh, hasDiff };
+  }).filter((r) => {
+    if (fMode === 'DIFF' && !r.hasDiff) return false;
+    if (fMode === 'OK' && (r.hasDiff || (!r.tObj && !r.hObj))) return false;
+    if (q && !normKey(`${r.p.code} ${r.p.name} ${r.p.investor}`).includes(q)) return false;
+    return true;
+  });
+
+  document.getElementById('cmp-tbody').innerHTML = rows.map((r) => {
+    const code = r.p.code || '';
+    const isExp = code && state.expandedCompare.has(code);
+    const tdTm = r.tObj
+      ? `<td class="num ${Math.abs((r.tObj.khv || 0) - r.dKhv) > 0.01 ? 'diff-cell' : ''}">${fmtNum(r.tObj.khv || 0)}</td><td class="num ${Math.abs(r.diffTm) > 0.01 ? 'diff-cell' : ''}">${fmtNum(r.tObj.tt || 0)}</td>`
+      : `<td class="center text-muted">—</td><td class="center text-muted">—</td>`;
+    const tdTh = r.hObj
+      ? `<td class="num ${Math.abs((r.hObj.khv || 0) - r.dKhv) > 0.01 ? 'diff-cell' : ''}">${fmtNum(r.hObj.khv || 0)}</td><td class="num ${Math.abs(r.diffTh) > 0.01 ? 'diff-cell' : ''}">${fmtNum(r.hObj.tt || 0)}</td>`
+      : `<td class="center text-muted">—</td><td class="center text-muted">—</td>`;
+    const tdDiff = `<td class="num ${r.diffTm !== null && Math.abs(r.diffTm) > 0.01 ? 'diff-cell' : 'text-muted'}">${r.diffTm !== null ? fmtNum(r.diffTm) : '—'}</td><td class="num ${r.diffTh !== null && Math.abs(r.diffTh) > 0.01 ? 'diff-cell' : 'text-muted'}">${r.diffTh !== null ? fmtNum(r.diffTh) : '—'}</td>`;
+    const st = !r.tObj && !r.hObj ? `<span class="pill pill-slate">Chờ nguồn</span>` : r.hasDiff ? `<span class="pill pill-rose">Có lệch</span>` : `<span class="pill pill-emerald">Khớp</span>`;
+    const noteObj = code ? state.compareNotes[code] : null;
+    const noteCell = code && canEditNote
+      ? `<div style="display:flex;gap:4px;"><input type="text" class="inp inp-sm cmp-note-inp" data-code="${escapeHtml(code)}" value="${escapeHtml(noteObj?.text || '')}" placeholder="Giải trình..." style="width:145px;" /><button class="btn-xs cmp-note-save" data-code="${escapeHtml(code)}" type="button" title="Lưu giải trình">💾</button></div>`
+      : `<span class="text-muted" style="font-size:11px;">${escapeHtml(noteObj?.text || '—')}</span>`;
+    const mainRow = `<tr>
+      <td class="center">${code ? `<button class="btn-xs cmp-drill-btn" data-code="${escapeHtml(code)}" type="button" title="Chi tiết theo nguồn vốn">${isExp ? '▾' : '▸'}</button>` : ''}</td>
+      <td class="center text-muted">${r.idx}</td>
+      <td class="mono">${escapeHtml(code || '—')}</td>
+      <td style="font-weight:600;">${escapeHtml(r.p.name)}</td>
+      ${tdTm}
+      <td class="num bg-teal-soft" style="font-weight:600;">${fmtNum(r.dKhv)}</td>
+      <td class="num bg-teal-soft text-teal" style="font-weight:700;">${fmtNum(r.dTt)}</td>
+      ${tdTh}
+      ${tdDiff}
+      <td class="center">${st}</td>
+      <td>${noteCell}</td>
+    </tr>`;
+    return mainRow + (isExp ? buildDrilldownHtml(r.p, r.tObj, r.hObj) : '');
+  }).join('') || `<tr><td colspan="14" class="center text-muted" style="padding:20px;">Không có dự án khớp bộ lọc.</td></tr>`;
+
+  document.querySelectorAll('.cmp-drill-btn').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const c = btn.dataset.code;
+      if (state.expandedCompare.has(c)) state.expandedCompare.delete(c);
+      else state.expandedCompare.add(c);
+      renderCompare();
+    })
+  );
+  document.querySelectorAll('.cmp-note-save').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      const code = btn.dataset.code;
+      const inp = document.querySelector(`.cmp-note-inp[data-code="${CSS.escape(code)}"]`);
+      const text = (inp?.value || '').trim();
+      try {
+        const res = await apiFetch('/api/compare/note', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fiscalYear: state.activeYear, projectCode: code, text }),
+        });
+        if (text) state.compareNotes[code] = res.note;
+        else delete state.compareNotes[code];
+        showToast(`Đã lưu giải trình cho mã DA ${code}.`);
+      } catch (err) { showToast(err.message, 'error'); }
+    })
+  );
+}
+
+function renderAudit() {
+  document.getElementById('audit-kpi-formula').textContent = (state.auditStats?.cdt_formula_errors ?? 0).toLocaleString('vi-VN');
+  document.getElementById('audit-kpi-div0').textContent = (state.auditStats?.in_div0 ?? 0).toLocaleString('vi-VN');
+  document.getElementById('audit-kpi-missing').textContent = (state.auditStats?.missing_voucher_codes ?? 0).toLocaleString('vi-VN');
+
+  const vc = new Set([...state.c301.map((r) => r.c), ...state.c205a.map((r) => r.c), ...state.f53.map((r) => r.c)].filter(Boolean));
+  const zeroAlerts = [];
+  if (state.activeUnit === 'nv1' || state.activeUnit === 'ALL') {
+    state.khvRows.filter((r) => Math.abs(r.total) < 1e-9 && r.decs && r.decs.length > 0).forEach((r) => {
+      zeroAlerts.push({ kind: 'Cấp rồi giảm trừ (= 0)', name: r.name, code: r.code || '—', investor: r.investor, khv: 0, tt: 0, note: r.decs.map((d) => `${d.qd}: ${d.amt > 0 ? '+' : ''}${fmtNum(d.amt)}`).join(' · ') });
+    });
+  }
+  getScopedProjects().forEach((p) => {
+    const m = getProjectMetrics(p, 'ALL', 'ALL');
+    if (Math.abs(m.khv) < 1e-9 && Math.abs(m.tt) > 1e-6) {
+      zeroAlerts.push({ kind: 'KHV = 0 nhưng CÓ TT', name: p.name, code: p.code || '—', investor: p.investor, khv: m.khv, tt: m.tt, note: p.outsideKhv ? `Phát sinh ${p.unit.toUpperCase()} chưa gắn KHV` : 'Kiểm tra QĐ giao vốn / mã DA' });
+    }
+  });
+  document.getElementById('rec-zero-badge').textContent = `${zeroAlerts.length} mục`;
+  document.getElementById('rec-zero-tbody').innerHTML = zeroAlerts.map((a) => `<tr class="${a.kind.includes('CÓ TT') ? 'row-warn' : ''}"><td><span class="pill ${a.kind.includes('CÓ TT') ? 'pill-rose' : 'pill-amber'}">${escapeHtml(a.kind)}</span></td><td style="font-weight:600;">${escapeHtml(a.name)}</td><td class="mono">${escapeHtml(a.code)}</td><td>${escapeHtml(a.investor)}</td><td class="num">${fmtNum(a.khv)}</td><td class="num text-rose" style="font-weight:700;">${fmtNum(a.tt)}</td><td class="text-muted">${escapeHtml(a.note)}</td></tr>`).join('') || `<tr><td colspan="7" class="center text-muted" style="padding:16px;">Không có cảnh báo KHV = 0.</td></tr>`;
+
+  const sugs = [];
+  state.khvRows.forEach((kr) => {
+    if (!kr.code) {
+      const m = state.projects.find((p) => p.code && (normKey(p.name) === normKey(kr.name) || jaccard(p.name, kr.name) >= 0.72));
+      if (m) sugs.push({ type: 'KHV thiếu mã', khvRow: kr.row, name: kr.name, curCode: 'Trống', sugCode: m.code, score: normKey(m.name) === normKey(kr.name) ? 100 : Math.round(jaccard(m.name, kr.name) * 100) });
+    } else {
+      const c = state.projects.find((p) => p.code && p.code !== kr.code && normKey(p.name) === normKey(kr.name));
+      if (c) sugs.push({ type: 'Mã cha ↔ con', khvRow: kr.row, name: kr.name, curCode: kr.code, sugCode: c.code, score: 100 });
+    }
+  });
+  document.getElementById('rec-suggest-badge').textContent = `${sugs.length} gợi ý`;
+  document.getElementById('badge-issues').textContent = zeroAlerts.length + sugs.length;
+  document.getElementById('rec-suggest-tbody').innerHTML = sugs.map((s) => {
+    const ap = state.appliedCodes[s.khvRow];
+    return `<tr><td><span class="pill pill-teal">${escapeHtml(s.type)}</span></td><td style="font-weight:600;">${escapeHtml(s.name)}</td><td class="mono text-muted">${escapeHtml(ap || s.curCode)}</td><td class="mono text-teal" style="font-weight:700;">${escapeHtml(s.sugCode)}</td><td class="center tabular-nums">${s.score}%</td><td class="num">${ap === s.sugCode ? '<span class="text-emerald" style="font-weight:700;">✓ Đã áp dụng</span>' : `<button data-apply-row="${s.khvRow}" data-apply-code="${escapeHtml(s.sugCode)}" class="btn btn-teal" style="padding:4px 10px;font-size:11px;" type="button">Áp dụng</button>`}</td></tr>`;
+  }).join('') || `<tr><td colspan="6" class="center text-muted" style="padding:16px;">Không có gợi ý mới.</td></tr>`;
+
+  document.querySelectorAll('[data-apply-row]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const row = Number(btn.dataset.applyRow), code = btn.dataset.applyCode;
+      state.appliedCodes[row] = code;
+      const kr = state.khvRows.find((x) => x.row === row);
+      if (kr) kr.code = code;
+      persistWorkspace(); renderAudit(); showToast(`Đã lưu mã ${code} cho dòng KHV ${row}.`);
+    })
+  );
+
+  const q = normKey(document.getElementById('rec-manual-search').value);
+  const missing = getScopedProjects().filter((p) => !(p.code && vc.has(p.code)) && (p.khv25 + p.khv26 > 0 || p.tt25 + p.tt26 > 0));
+  document.getElementById('rec-manual-count').textContent = missing.length;
+  document.getElementById('rec-manual-tbody').innerHTML = missing
+    .filter((p) => !q || normKey(`${p.name} ${p.code} ${p.investor}`).includes(q))
+    .map((p) => {
+      const k = projKey(p), m = getProjectMetrics(p, 'ALL', 'ALL');
+      return `<tr><td style="font-weight:600;">${escapeHtml(p.name)}</td><td class="mono text-muted">${escapeHtml(p.code || 'Thiếu mã')}</td><td class="num">${fmtNum(m.khv)}</td><td class="num text-teal" style="font-weight:600;">${fmtNum(p.tt26 + p.tt25)}</td><td class="num"><input type="number" step="any" value="${toDisplay(state.manualAdj[k] || 0)}" data-mkey="${escapeHtml(k)}" class="manual-adj-input inp inp-sm" style="width:110px;text-align:right;" /></td><td><input type="text" value="${escapeHtml(state.manualNote[k] || '')}" placeholder="Ghi chú..." data-mkey="${escapeHtml(k)}" class="manual-note-input inp inp-sm" style="width:190px;" /></td></tr>`;
+    }).join('') || `<tr><td colspan="6" class="center text-muted" style="padding:16px;">Không có dự án thiếu nguồn.</td></tr>`;
+
+  document.querySelectorAll('.manual-adj-input').forEach((inp) =>
+    inp.addEventListener('change', (e) => {
+      state.manualAdj[e.target.dataset.mkey] = (Number(e.target.value) || 0) * (state.outputUnit / state.baseUnitFactor);
+      persistWorkspace(); showToast('Đã lưu số điều chỉnh thủ công.');
+    })
+  );
+  document.querySelectorAll('.manual-note-input').forEach((inp) =>
+    inp.addEventListener('change', (e) => { state.manualNote[e.target.dataset.mkey] = e.target.value; persistWorkspace(); })
+  );
+}
+
+// ================= TAB 5: COA 10 SEGMENTS + 2-STEP PREVIEW/PUBLISH =================
+function buildCOASegmentUI() {
+  document.getElementById('coa-segments-grid').innerHTML = state.segNames.map((name, i) => {
+    const vals = state.segValues[i] || [];
+    return `<div class="status-box" style="${i === 2 || i === 9 ? 'border-color:#99f6e4;background:#f0fdfa;' : ''}">
+      <label class="field-lbl" style="margin-bottom:4px;">${escapeHtml(name)}</label>
+      <select data-seg-idx="${i}" class="coa-seg-sel sel inp-sm" style="width:100%;">
+        <option value="">Tất cả (${vals.length})</option>
+        ${vals.map((v) => `<option value="${escapeHtml(v)}" ${state.coaFilters[i] === v ? 'selected' : ''}>${escapeHtml(v)}</option>`).join('')}
+      </select>
+    </div>`;
+  }).join('');
+  document.querySelectorAll('.coa-seg-sel').forEach((sel) =>
+    sel.addEventListener('change', (e) => { state.coaFilters[Number(e.target.dataset.segIdx)] = e.target.value; renderCOA(); })
+  );
+}
+function getFilteredCOA() {
+  return getScopedC301().filter((row) => state.coaFilters.every((f, i) => !f || row.s[i] === f));
+}
+function renderCOA() {
+  if (!document.getElementById('coa-segments-grid').children.length && state.segNames.length) buildCOASegmentUI();
+  else document.querySelectorAll('.coa-seg-sel').forEach((sel) => (sel.value = state.coaFilters[Number(sel.dataset.segIdx)] || ''));
+  const list = getFilteredCOA();
+  document.getElementById('coa-match-groups').textContent = list.length.toLocaleString('vi-VN');
+  document.getElementById('coa-match-rows').textContent = list.reduce((a, r) => a + r.cnt, 0).toLocaleString('vi-VN');
+  document.getElementById('coa-match-amt').textContent = fmtNum(list.reduce((a, r) => a + r.a, 0));
+  document.getElementById('coa-tbody').innerHTML = list.slice(0, 150).map((r) => `<tr><td class="mono" style="text-transform:uppercase;">${escapeHtml(r.u || 'nv1')}</td><td class="mono">${escapeHtml(r.s[3] || r.c || '—')}</td><td>${escapeHtml(r.n)}</td><td class="center mono">${escapeHtml(r.s[1])}</td><td class="center" style="font-weight:700;">${escapeHtml(r.s[2])}</td><td class="center mono">${escapeHtml(r.s[4])}</td><td class="center mono">${escapeHtml(r.s[6])}</td><td class="center mono">${escapeHtml(r.s[7])}</td><td class="center text-teal" style="font-weight:700;">${escapeHtml(r.s[9])}</td><td class="center tabular-nums">${r.cnt}</td><td class="num text-teal" style="font-weight:600;">${fmtNum(r.a)}</td></tr>`).join('') || `<tr><td colspan="11" class="center text-muted" style="padding:16px;">Không có chứng từ khớp bộ lọc.</td></tr>`;
+}
+
+function showUploadPreview(res) {
+  const panel = document.getElementById('proc-preview-panel');
+  if (!res?.preview) { panel.classList.add('hidden'); return; }
+  state.stagedPreview = res;
+  panel.classList.remove('hidden');
+  document.getElementById('preview-title').textContent = res.preview.title;
+  document.getElementById('pub-report-date').value = state.reportDate;
+  document.getElementById('pub-note').value = '';
+
+  document.getElementById('preview-metrics').innerHTML = (res.preview.metrics || [])
+    .map((m) => `<div class="preview-metric"><div class="lbl">${escapeHtml(m.label)}</div><div class="val tabular-nums">${escapeHtml(typeof m.value === 'number' ? m.value.toLocaleString('vi-VN') : m.value)}</div></div>`)
+    .join('');
+
+  const warns = res.preview.warnings || [];
+  document.getElementById('preview-warnings').innerHTML = warns
+    .map((w) => `<div class="hl-box hl-amber" style="padding:8px 12px;">⚠ ${escapeHtml(w)}</div>`)
+    .join('');
+
+  const khvBox = document.getElementById('preview-khv-diffs');
+  if (res.preview.type === 'khv') {
+    khvBox.classList.remove('hidden');
+    const diffs = res.preview.investorDiffs || [];
+    const miss = res.preview.missingCodes || [];
+    const dups = res.preview.duplicateCodes || [];
+    let html = '';
+    if (diffs.length) {
+      html += `<div class="card-flush card-amber"><div class="card-head card-head-amber"><strong>Dự án đổi Chủ đầu tư so với niên độ trước (${diffs.length})</strong><span>Chọn xử lý trước khi Ghi nhận</span></div><div class="table-wrap-sm"><table class="data-table"><thead><tr><th>Mã DA</th><th>Tên dự án</th><th>CĐT cũ</th><th>CĐT mới (File KHV)</th><th>Quyết định</th></tr></thead><tbody>${diffs.map((d) => `<tr><td class="mono">${escapeHtml(d.code)}</td><td>${escapeHtml(d.name)}</td><td class="text-muted">${escapeHtml(d.oldInvestor)}</td><td style="font-weight:600;">${escapeHtml(d.newInvestor)}</td><td><select class="sel inp-sm khv-diff-choice" data-code="${escapeHtml(d.code)}"><option value="use_new" selected>Dùng CĐT mới</option><option value="keep_old">Giữ CĐT cũ</option></select></td></tr>`).join('')}</tbody></table></div></div>`;
+    }
+    if (miss.length) {
+      html += `<div class="card-flush"><div class="card-head"><strong>Dòng KHV chưa có mã dự án (${miss.length})</strong></div><div class="table-wrap-sm"><table class="data-table"><thead><tr><th>Dòng</th><th>Tên dự án</th><th>Gợi ý mã (niên độ cũ)</th><th>Áp dụng mã</th></tr></thead><tbody>${miss.map((m) => `<tr><td class="center">${m.row}</td><td>${escapeHtml(m.name)}</td><td class="mono text-teal">${escapeHtml(m.suggestedCode || '—')} ${m.matchScore ? `(${m.matchScore}%)` : ''}</td><td><input type="text" class="inp inp-sm khv-miss-code" data-row="${m.row}" value="${escapeHtml(m.suggestedCode || '')}" placeholder="Nhập mã DA..." style="width:110px;" /></td></tr>`).join('')}</tbody></table></div></div>`;
+    }
+    if (dups.length) {
+      html += `<div class="hl-box" style="background:#fff1f2;border-color:#fecdd3;color:#9f1239;"><strong>Mã DA bị trùng trong file KHV:</strong> ${dups.map((d) => `${escapeHtml(d.code)} (${d.count} dòng)`).join(', ')}</div>`;
+    }
+    khvBox.innerHTML = html || `<div class="hl-box hl-teal">✓ Toàn bộ dự án và Chủ đầu tư khớp sạch với dữ liệu niên độ trước.</div>`;
+  } else {
+    khvBox.classList.add('hidden');
+    khvBox.innerHTML = '';
+  }
+
+  const pubBar = document.getElementById('preview-publish-bar');
+  pubBar.classList.toggle('hidden', !res.canPublish || !res.stageId);
+  panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// ================= 4-SLIDE EXECUTIVE PRESENTATION DECK & A4 LANDSCAPE PDF =================
+function renderDeckCharts() {
+  const uLbl = UNIT_LABELS[state.outputUnit];
+  const scoped = getScopedProjects();
+  let totKhv = 0, totTt = 0;
+  const byInv = {}, slowList = [];
+  scoped.forEach((p) => {
+    const m = getProjectMetrics(p, 'ALL', 'ALL');
+    totKhv += m.khv; totTt += m.tt;
+    if (m.khv > 0 && (m.tt / m.khv) < 0.5) slowList.push({ p, m });
+    if (!byInv[p.investor]) byInv[p.investor] = { name: p.investor, khv: 0, tt: 0 };
+    byInv[p.investor].khv += m.khv; byInv[p.investor].tt += m.tt;
+  });
+  const pct = totKhv > 0 ? (totTt / totKhv) * 100 : 0;
+  const unitObj = (state.meta.units || []).find((u) => u.id === state.activeUnit);
+  const subText = `${unitObj?.label || state.activeUnit} · Niên độ ${state.activeYear} · Số liệu đến ${state.reportDate} · ĐVT: ${uLbl}`;
+
+  document.getElementById('deck-meta-lbl').textContent = subText;
+  ['deck-s1-sub', 'deck-s2-sub', 'deck-s3-sub', 'deck-s4-sub'].forEach((id) => (document.getElementById(id).textContent = subText));
+  document.getElementById('deck-kpi-khv').textContent = fmtNum(totKhv);
+  document.getElementById('deck-kpi-tt').textContent = fmtNum(totTt);
+  document.getElementById('deck-kpi-rem').textContent = fmtNum(totKhv - totTt);
+  document.getElementById('deck-kpi-pct').textContent = totKhv > 0 ? `${pct.toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%` : '—';
+  document.getElementById('deck-kpi-bar').style.width = `${Math.min(Math.max(pct, 0), 100)}%`;
+
+  // Slide 1 Line Chart
+  const snaps = [...state.snapshots].sort((a, b) => a.date.split('/').reverse().join('').localeCompare(b.date.split('/').reverse().join('')));
+  BCVDTCharts.drawLine(document.getElementById('deck-chart-line'), snaps.map((s) => s.date), snaps.map((s) => (s.khv > 0 ? Number(((s.tt / s.khv) * 100).toFixed(2)) : 0)), 95);
+
+  // Slide 2 Stack, Donut, Unit Comparison
+  const invList = Object.values(byInv).filter((x) => x.khv > 0 || x.tt > 0);
+  const top10 = [...invList].sort((a, b) => b.khv - a.khv).slice(0, 10);
+  BCVDTCharts.drawStackedBar(document.getElementById('deck-chart-stack'), top10.map((x) => shortInvName(x.name)), top10.map((x) => Number(toDisplay(x.tt).toFixed(2))), top10.map((x) => Number(toDisplay(Math.max(x.khv - x.tt, 0)).toFixed(2))), uLbl);
+
+  const srcItems = getSourceBreakdownItems(scoped, 'ALL', 'ALL', 'ALL');
+  BCVDTCharts.drawDonut(document.getElementById('deck-chart-donut'), srcItems, `${srcItems.length} nguồn`);
+  document.getElementById('deck-source-list').innerHTML = srcItems.slice(0, 8)
+    .map((x) => `<div class="breakdown-row"><span><span class="breakdown-dot" style="background:${x.color};margin-right:5px;"></span>${escapeHtml(x.label)}</span><strong class="tabular-nums">${fmtNum(x.val)}</strong></div>`)
+    .join('');
+
+  const unitComp = computeUnitComparison();
+  BCVDTCharts.drawUnitComparison(document.getElementById('deck-chart-unit'), unitComp.map((x) => ({ label: x.label.replace('KV VII - ', ''), khv: toDisplay(x.khv), tt: toDisplay(x.tt) })), uLbl);
+
+  // Slide 3 Advances + Top 5 Slow Projects
+  const advRows = getScopedAdvancesLive();
+  const { s, topO9 } = summarizeAdvancesForCharts(advRows);
+  BCVDTCharts.drawAdvanceAging(document.getElementById('deck-chart-adv'), [
+    { label: '< 3T', cur: toDisplayFromVnd(s.u3), prior: 0, colorCur: '#0f766e', colorPrior: '#64748b' },
+    { label: '3–<6T', cur: toDisplayFromVnd(s.m36c), prior: toDisplayFromVnd(s.m36p), colorCur: '#10b981', colorPrior: '#047857' },
+    { label: '6–<9T', cur: toDisplayFromVnd(s.m69c), prior: toDisplayFromVnd(s.m69p), colorCur: '#f59e0b', colorPrior: '#b45309' },
+    { label: '≥ 9T', cur: toDisplayFromVnd(s.o9c), prior: toDisplayFromVnd(s.o9p), colorCur: '#fb7185', colorPrior: '#be123c' },
+  ], uLbl);
+  BCVDTCharts.drawHorizontalMoney(document.getElementById('deck-chart-o9'), topO9.map(([inv]) => shortInvName(inv)), topO9.map(([, val]) => Number(toDisplayFromVnd(val).toFixed(2))), uLbl, '#be123c');
+  document.getElementById('deck-9251-badge').textContent = `Tổng dư TU: ${fmtVnd(s.du)} ${uLbl} · Quá hạn ≥9T: ${fmtVnd(s.o9c + s.o9p)} · ${s.cnt9251} mục NDKT 9251`;
+  document.getElementById('deck-slow-tbody').innerHTML = slowList.sort((a, b) => b.m.rem - a.m.rem).slice(0, 5)
+    .map(({ p, m }) => `<tr><td style="font-weight:600;">${escapeHtml(p.name)}</td><td>${escapeHtml(shortInvName(p.investor))}</td><td class="num">${fmtNum(m.khv)}</td><td class="num text-teal">${fmtNum(m.tt)}</td><td class="num text-rose" style="font-weight:700;">${fmtNum(m.rem)}</td><td class="num text-amber" style="font-weight:700;">${fmtPct(m.tt, m.khv)}</td></tr>`)
+    .join('') || `<tr><td colspan="6" class="center text-muted">Không có dự án giải ngân chậm.</td></tr>`;
+
+  // Slide 4 Highlights & Commentary
+  const topByPct = [...invList].filter((x) => x.khv > 0).sort((a, b) => (b.tt / b.khv) - (a.tt / a.khv));
+  const lowInv = [...invList].filter((x) => x.khv > 0 && (x.tt / x.khv) < 0.5).sort((a, b) => (b.khv - b.tt) - (a.khv - a.tt)).slice(0, 3);
+  document.getElementById('deck-highlights').innerHTML = `
+    <div class="hl-box hl-teal"><strong>★ Dẫn đầu tỷ lệ giải ngân</strong><div style="margin-top:4px;">${topByPct.slice(0, 3).map((x, i) => `<div>${i + 1}. ${escapeHtml(shortInvName(x.name))}: <strong>${((x.tt / x.khv) * 100).toFixed(2)}%</strong></div>`).join('') || '—'}</div></div>
+    <div class="hl-box hl-amber"><strong>⚠ Trọng tâm đôn đốc (&lt; 50%)</strong><div style="margin-top:4px;">${lowInv.map((x) => `<div>• ${escapeHtml(shortInvName(x.name))}: ${((x.tt / x.khv) * 100).toFixed(1)}% (còn ${fmtNum(x.khv - x.tt)} ${uLbl})</div>`).join('') || 'Tất cả đơn vị đạt ≥ 50%.'}</div></div>
+  `;
+  const pNote = state.periodNotes[state.reportDate] || {};
+  document.getElementById('deck-commentary').textContent = pNote.commentary || 'Chưa có nhận xét cho kỳ báo cáo này (nhập tại mục Nhận xét & Kiến nghị trên Tab 1).';
+  document.getElementById('deck-recommendations').textContent = pNote.recommendations || 'Chưa có kiến nghị cho kỳ báo cáo này.';
+}
+
+function setDeckSlide(idx) {
+  state.deckSlide = Math.max(0, Math.min(3, idx));
+  document.querySelectorAll('#presentation-deck .present-slide').forEach((el) => {
+    el.classList.toggle('hidden', Number(el.dataset.slide) !== state.deckSlide);
+  });
+  document.querySelectorAll('#deck-dots .slide-dot').forEach((d) => {
+    d.classList.toggle('active', Number(d.dataset.slideIdx) === state.deckSlide);
+  });
+  document.getElementById('deck-counter').textContent = `${state.deckSlide + 1} / 4`;
+  requestAnimationFrame(renderDeckCharts);
+}
+function openDeck() {
+  state.deckOpen = true;
+  document.getElementById('presentation-deck').classList.remove('hidden');
+  setDeckSlide(0);
+}
+function closeDeck() {
+  state.deckOpen = false;
+  document.getElementById('presentation-deck').classList.add('hidden');
+}
+function printDeckA4Landscape() {
+  // Unhide all 4 slides momentarily to render every canvas at full crisp resolution, snapshot to PNG <img>, then print!
+  const slides = document.querySelectorAll('#presentation-deck .present-slide');
+  slides.forEach((el) => el.classList.remove('hidden'));
+  renderDeckCharts();
+  const pairs = [
+    ['deck-chart-line', 'deck-img-line'],
+    ['deck-chart-stack', 'deck-img-stack'],
+    ['deck-chart-donut', 'deck-img-donut'],
+    ['deck-chart-unit', 'deck-img-unit'],
+    ['deck-chart-adv', 'deck-img-adv'],
+    ['deck-chart-o9', 'deck-img-o9'],
+  ];
+  pairs.forEach(([cid, iid]) => {
+    const c = document.getElementById(cid), img = document.getElementById(iid);
+    if (c && img && c.width > 0) img.src = c.toDataURL('image/png');
+  });
+  document.body.classList.add('allow-print', 'print-deck');
+  const cleanup = () => {
+    document.body.classList.remove('allow-print', 'print-deck');
+    setDeckSlide(state.deckSlide);
+    window.removeEventListener('afterprint', cleanup);
+  };
+  window.addEventListener('afterprint', cleanup);
+  setTimeout(() => window.print(), 120);
+}
+
+// ================= ADMIN CONSOLE =================
+function renderRbacTable() {
+  const tbody = document.getElementById('rbac-tbody');
+  tbody.innerHTML = state.rbacDraft.map((u, idx) => {
+    const isPrimary = u.email === 'dzungnguyen1703@gmail.com';
+    return `<tr>
+      <td class="mono">${escapeHtml(u.email)}</td>
+      <td><input type="text" class="inp inp-sm rbac-edit-name" data-idx="${idx}" value="${escapeHtml(u.name || '')}" style="width:130px;" /></td>
+      <td><select class="sel inp-sm rbac-edit-role" data-idx="${idx}" ${isPrimary ? 'disabled' : ''}>
+        <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
+        <option value="specialist" ${u.role === 'specialist' ? 'selected' : ''}>Chuyên viên</option>
+        <option value="leader" ${u.role === 'leader' ? 'selected' : ''}>Lãnh đạo</option>
+      </select></td>
+      <td><input type="text" class="inp inp-sm rbac-edit-units" data-idx="${idx}" value="${escapeHtml((u.units || []).join(','))}" ${u.role !== 'specialist' ? 'disabled' : ''} style="width:110px;" /></td>
+      <td class="center"><input type="checkbox" class="rbac-edit-active" data-idx="${idx}" ${u.active !== false ? 'checked' : ''} ${isPrimary ? 'disabled' : ''} /></td>
+      <td class="center">${isPrimary ? '🔒' : `<button class="btn-xs rbac-del" data-idx="${idx}" type="button">✕</button>`}</td>
+    </tr>`;
+  }).join('');
+  tbody.querySelectorAll('.rbac-edit-name').forEach((el) => el.addEventListener('change', (e) => { state.rbacDraft[Number(e.target.dataset.idx)].name = e.target.value.trim(); }));
+  tbody.querySelectorAll('.rbac-edit-role').forEach((el) => el.addEventListener('change', (e) => {
+    const u = state.rbacDraft[Number(e.target.dataset.idx)];
+    u.role = e.target.value;
+    u.units = u.role === 'specialist' ? ['nv1'] : ['ALL'];
+    renderRbacTable();
+  }));
+  tbody.querySelectorAll('.rbac-edit-units').forEach((el) => el.addEventListener('change', (e) => {
+    state.rbacDraft[Number(e.target.dataset.idx)].units = e.target.value.split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+  }));
+  tbody.querySelectorAll('.rbac-edit-active').forEach((el) => el.addEventListener('change', (e) => { state.rbacDraft[Number(e.target.dataset.idx)].active = e.target.checked; }));
+  tbody.querySelectorAll('.rbac-del').forEach((btn) => btn.addEventListener('click', () => { state.rbacDraft.splice(Number(btn.dataset.idx), 1); renderRbacTable(); }));
+}
+
+async function loadAdminBackups() {
+  const tbody = document.getElementById('backups-tbody');
+  tbody.innerHTML = `<tr><td colspan="5" class="center text-muted">Đang tải…</td></tr>`;
+  try {
+    const r = await apiFetch(`/api/admin/backups/${state.activeYear}`);
+    tbody.innerHTML = (r.backups || []).map((b) => `<tr>
+      <td class="tabular-nums">${new Date(b.createdAt).toLocaleString('vi-VN')}</td>
+      <td class="mono">${escapeHtml(b.createdBy)}</td>
+      <td>${escapeHtml(b.reason)}</td>
+      <td class="num">${b.sizeKB} KB</td>
+      <td class="center"><button class="btn-xs btn-rollback-item" data-bkid="${escapeHtml(b.id)}" type="button">↺ Khôi phục</button></td>
+    </tr>`).join('') || `<tr><td colspan="5" class="center text-muted">Chưa có bản sao lưu nào cho niên độ ${state.activeYear}.</td></tr>`;
+    tbody.querySelectorAll('.btn-rollback-item').forEach((btn) =>
+      btn.addEventListener('click', async () => {
+        if (!confirm(`Khôi phục toàn bộ dữ liệu niên độ ${state.activeYear} về bản sao lưu này? (Hệ thống tự lưu 1 bản an toàn trước khi khôi phục.)`)) return;
+        try {
+          await apiFetch('/api/admin/rollback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fiscalYear: state.activeYear, backupId: btn.dataset.bkid }) });
+          await loadDatasetForYear(state.activeYear);
+          await loadAdminBackups();
+          showToast('Đã khôi phục dữ liệu thành công!');
+        } catch (err) { showToast(err.message, 'error'); }
+      })
+    );
+  } catch (err) { tbody.innerHTML = `<tr><td colspan="5" class="center text-rose">${escapeHtml(err.message)}</td></tr>`; }
+}
+
+async function loadAdminLogs() {
+  const tbody = document.getElementById('audit-logs-tbody');
+  tbody.innerHTML = `<tr><td colspan="5" class="center text-muted">Đang tải…</td></tr>`;
+  try {
+    const r = await apiFetch('/api/admin/audit-logs');
+    tbody.innerHTML = (r.logs || []).map((l) => `<tr>
+      <td class="tabular-nums" style="white-space:nowrap;">${new Date(l.timestamp).toLocaleString('vi-VN')}</td>
+      <td class="mono">${escapeHtml(l.actorEmail)}</td>
+      <td><span class="pill pill-slate">${escapeHtml(l.actorRole || '')}</span></td>
+      <td class="mono" style="font-weight:700;">${escapeHtml(l.action)}</td>
+      <td>${escapeHtml(l.summary || l.target)}</td>
+    </tr>`).join('') || `<tr><td colspan="5" class="center text-muted">Chưa có nhật ký hoạt động.</td></tr>`;
+  } catch (err) { tbody.innerHTML = `<tr><td colspan="5" class="center text-rose">${escapeHtml(err.message)}</td></tr>`; }
+}
+
+function switchAdminTab(tab) {
+  state.adminTab = tab;
+  document.querySelectorAll('.admin-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.adminTab === tab));
+  ['users', 'years', 'offline', 'logs'].forEach((t) => document.getElementById(`admin-panel-${t}`).classList.toggle('hidden', t !== tab));
+  if (tab === 'years') loadAdminBackups();
+  if (tab === 'offline') document.getElementById('offline-export-year').textContent = String(state.activeYear);
+  if (tab === 'logs') loadAdminLogs();
+}
+
+// ================= NAVIGATION & DATA LOADING =================
+function switchTab(tabId) {
+  if (tabId === 'process' && state.user?.isLeader) return;
+  state.activeTab = tabId;
+  document.querySelectorAll('main > section').forEach((sec) => sec.classList.toggle('hidden', sec.id !== `tab-${tabId}`));
+  document.querySelectorAll('.tab-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tabId));
+  rerenderActive();
+}
+function rerenderActive() {
+  syncHeaderAndControls();
+  if (state.activeTab === 'dashboard') renderDashboard();
+  if (state.activeTab === 'reports') {
+    document.getElementById('rep-panel-summary').classList.toggle('hidden', state.repSub !== 'summary');
+    document.getElementById('rep-panel-hop').classList.toggle('hidden', state.repSub !== 'hop');
+    if (state.repSub === 'summary') renderSummary();
+    else renderHop();
+  }
+  if (state.activeTab === 'advances') renderAdvances();
+  if (state.activeTab === 'reconcile') {
+    document.getElementById('rec-panel-compare').classList.toggle('hidden', state.recSub !== 'compare');
+    document.getElementById('rec-panel-audit').classList.toggle('hidden', state.recSub !== 'audit');
+    renderCompare();
+    renderAudit();
+  }
+  if (state.activeTab === 'process') {
+    document.getElementById('proc-panel-tools').classList.toggle('hidden', state.procSub !== 'tools');
+    document.getElementById('proc-panel-coa').classList.toggle('hidden', state.procSub !== 'coa');
+    if (state.procSub === 'coa') renderCOA();
+  }
+}
+
+async function loadDatasetForYear(year) {
+  const data = await apiFetch(`/api/dataset/${year}`);
+  state.activeYear = year;
+  state.meta = data.meta || {};
+  state.auditStats = data.audit_stats || {};
+  state.segNames = data.seg_names || [];
+  state.segValues = data.seg_values || [];
+  state.investorsOrder = data.investors_order || [];
+  state.projects = data.projects || [];
+  state.khvRows = data.khv_rows || [];
+  state.c301 = data.c301_summary || [];
+  state.c205a = data.c205a_rows || [];
+  state.f53 = data.f53_summary || [];
+  state.sourceBreakdown = data.source_breakdown || {};
+  state.advanceSummary = data.advance_summary || [];
+  state.cmpSources = { tabmis: data.tabmis || {}, thbc: data.thbc || {} };
+  state.compareNotes = data.compareNotes || {};
+  state.periodNotes = state.meta.period_notes || {};
+  state.expandedCompare.clear();
+  if (Array.isArray(data.snapshots) && data.snapshots.length) state.snapshots = data.snapshots;
+  if (state.meta.report_date) state.reportDate = state.meta.report_date;
+  state.advRefDate = state.meta.advance_ref_date || `${year}-12-24`;
+  document.getElementById('coa-segments-grid').innerHTML = '';
+  populateDashFilters();
+  renderAudit(); // keeps Tab 4 badge count accurate on load
+  rerenderActive();
+}
+
+async function runMultiFileUpload(inputId, endpoint, statusId, downloadExcel, extraFields = {}) {
+  const files = Array.from(document.getElementById(inputId).files || []);
+  if (!files.length) { showToast('Vui lòng chọn ít nhất 1 file.', 'warn'); return null; }
+  const statusEl = document.getElementById(statusId);
+  statusEl.textContent = 'Đang phân tích file…';
+  try {
+    const fd = new FormData();
+    files.forEach((f) => fd.append(extraFields.singleField || 'files', f));
+    fd.append('fiscalYear', String(state.activeYear));
+    Object.entries(extraFields).forEach(([k, v]) => { if (k !== 'singleField') fd.append(k, String(v)); });
+    const res = await apiFetch(endpoint, { method: 'POST', body: fd });
+    if (downloadExcel && res.xlsxBase64) downloadBase64Xlsx(res.xlsxBase64, res.filename || 'BCVDT_Output.xlsx');
+    if (res.offlineApplied) await loadDatasetForYear(state.activeYear);
+    return res;
+  } catch (err) {
+    statusEl.textContent = `❌ ${err.message}`;
+    showToast(err.message, 'error');
+    return null;
+  }
+}
+
+function bindEvents() {
+  document.querySelectorAll('.tab-btn').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+  document.querySelectorAll('[data-goto-tab]').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.gotoTab)));
+  document.querySelectorAll('[data-rep-sub]').forEach((btn) => btn.addEventListener('click', () => { state.repSub = btn.dataset.repSub; document.querySelectorAll('[data-rep-sub]').forEach((b) => b.classList.toggle('active', b === btn)); rerenderActive(); }));
+  document.querySelectorAll('[data-rec-sub]').forEach((btn) => btn.addEventListener('click', () => { state.recSub = btn.dataset.recSub; document.querySelectorAll('[data-rec-sub]').forEach((b) => b.classList.toggle('active', b === btn)); rerenderActive(); }));
+  document.querySelectorAll('[data-proc-sub]').forEach((btn) => btn.addEventListener('click', () => { state.procSub = btn.dataset.procSub; document.querySelectorAll('[data-proc-sub]').forEach((b) => b.classList.toggle('active', b === btn)); rerenderActive(); }));
+
+  document.getElementById('global-year').addEventListener('change', async (e) => { await loadDatasetForYear(Number(e.target.value)); persistWorkspace(); showToast(`Đã chuyển sang Niên độ ${state.activeYear}.`); });
+  document.getElementById('global-unit').addEventListener('change', (e) => { state.activeUnit = e.target.value; persistWorkspace(); populateDashFilters(); rerenderActive(); });
+  document.getElementById('global-output-unit').addEventListener('change', (e) => { state.outputUnit = Number(e.target.value); persistWorkspace(); rerenderActive(); });
+
+  // 4-Slide Presentation Deck
+  document.getElementById('btn-present-toggle').addEventListener('click', openDeck);
+  document.getElementById('deck-close').addEventListener('click', closeDeck);
+  document.getElementById('deck-prev').addEventListener('click', () => setDeckSlide(state.deckSlide - 1));
+  document.getElementById('deck-next').addEventListener('click', () => setDeckSlide(state.deckSlide + 1));
+  document.querySelectorAll('#deck-dots .slide-dot').forEach((d) => d.addEventListener('click', () => setDeckSlide(Number(d.dataset.slideIdx))));
+  document.getElementById('deck-print-pdf').addEventListener('click', printDeckA4Landscape);
+  window.addEventListener('resize', () => {
+    if (state.deckOpen) renderDeckCharts();
+    else if (state.activeTab === 'dashboard' && state.projects.length) renderDashboard();
+    else if (state.activeTab === 'advances' && state.advanceSummary.length) renderAdvances();
+  });
+
+  document.getElementById('btn-quick-export-hop').addEventListener('click', exportAll4SheetsWorkbook);
+  document.getElementById('btn-export-hop-main').addEventListener('click', exportAll4SheetsWorkbook);
+
+  document.getElementById('btn-save-snap').addEventListener('click', () => {
+    const dt = document.getElementById('snap-date-input').value.trim() || state.reportDate;
+    const scoped = getScopedProjects();
+    const totKhv = scoped.reduce((a, p) => a + p.khv25 + p.khv26, 0);
+    const totTt = scoped.reduce((a, p) => a + p.tt25 + pTt26Adj(p), 0);
+    const ex = state.snapshots.find((s) => s.date === dt);
+    if (ex) { ex.khv = totKhv; ex.tt = totTt; } else state.snapshots.push({ id: `snap_${Date.now()}`, date: dt, label: dt, khv: totKhv, tt: totTt });
+    persistWorkspace(); renderDashboard(); showToast(`Đã lưu mốc tiến độ ngày ${dt}.`);
+  });
+
+  document.getElementById('btn-save-period-note').addEventListener('click', async () => {
+    const commentary = document.getElementById('period-commentary').value.trim();
+    const recommendations = document.getElementById('period-recommendations').value.trim();
+    try {
+      const r = await apiFetch('/api/period-note', {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fiscalYear: state.activeYear, reportDate: state.reportDate, commentary, recommendations }),
+      });
+      state.periodNotes[state.reportDate] = r.periodNote;
+      renderDashboard();
+      showToast(`Đã lưu Nhận xét & Kiến nghị cho kỳ ${state.reportDate}.`);
+    } catch (err) { showToast(err.message, 'error'); }
+  });
+
+  document.getElementById('dash-investor').addEventListener('change', () => { populateDashProjectSelect(); renderDashboard(); });
+  ['dash-project', 'dash-plan-type', 'dash-source-type', 'dash-hide-zero'].forEach((id) => document.getElementById(id).addEventListener('change', renderDashboard));
+  document.getElementById('dash-reset').addEventListener('click', () => {
+    document.getElementById('dash-investor').value = 'ALL'; populateDashProjectSelect();
+    document.getElementById('dash-project').value = 'ALL'; document.getElementById('dash-plan-type').value = 'ALL';
+    document.getElementById('dash-source-type').value = 'ALL'; document.getElementById('dash-hide-zero').checked = true;
+    renderDashboard();
+  });
+
+  document.getElementById('sum-view-inv').addEventListener('click', () => { state.sumView = 'inv'; renderSummary(); });
+  document.getElementById('sum-view-proj').addEventListener('click', () => { state.sumView = 'proj'; renderSummary(); });
+  ['sum-search', 'sum-sort', 'sum-hide-zero'].forEach((id) => { document.getElementById(id).addEventListener('input', renderSummary); document.getElementById(id).addEventListener('change', renderSummary); });
+  document.querySelectorAll('.hop-tab-btn').forEach((b) => b.addEventListener('click', () => { state.hopView = b.dataset.hopView; renderHop(); }));
+  document.getElementById('hop-source-mode').addEventListener('change', renderHop);
+  document.getElementById('hop-report-date').addEventListener('input', renderHop);
+
+  // Tab 3 Real-time Date & Filters
+  document.getElementById('adv-ref-date').addEventListener('change', (e) => {
+    if (e.target.value) { state.advRefDate = e.target.value; renderAdvances(); }
+  });
+  document.querySelectorAll('[data-adv-preset]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const p = btn.dataset.advPreset;
+      const now = new Date();
+      if (p === 'base') state.advRefDate = state.meta.advance_ref_date || `${state.activeYear}-12-24`;
+      else if (p === 'today') state.advRefDate = now.toISOString().slice(0, 10);
+      else if (p === 'qend') {
+        const qm = Math.ceil((now.getMonth() + 1) / 3) * 3;
+        const d = new Date(state.activeYear, qm, 0);
+        state.advRefDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      } else if (p === 'yend') state.advRefDate = `${state.activeYear}-12-31`;
+      document.getElementById('adv-ref-date').value = state.advRefDate;
+      renderAdvances();
+    })
+  );
+  ['adv-bucket', 'adv-flt-hm', 'adv-flt-ndkt', 'adv-search', 'adv-only-9251'].forEach((id) => { document.getElementById(id).addEventListener('input', renderAdvances); document.getElementById(id).addEventListener('change', renderAdvances); });
+  document.getElementById('adv-reset').addEventListener('click', () => {
+    document.getElementById('adv-bucket').value = 'ALL'; document.getElementById('adv-flt-hm').value = '';
+    document.getElementById('adv-flt-ndkt').value = ''; document.getElementById('adv-search').value = '';
+    document.getElementById('adv-only-9251').checked = false;
+    state.advRefDate = state.meta.advance_ref_date || `${state.activeYear}-12-24`;
+    document.getElementById('adv-ref-date').value = state.advRefDate;
+    renderAdvances();
+  });
+  document.getElementById('btn-export-adv').addEventListener('click', exportAdvancesWorkbook);
+
+  // Tab 4 Compare & Export
+  ['cmp-filter', 'cmp-search'].forEach((id) => { document.getElementById(id).addEventListener('input', renderCompare); document.getElementById(id).addEventListener('change', renderCompare); });
+  document.getElementById('btn-export-cmp').addEventListener('click', () => {
+    const tm = state.cmpSources.tabmis || {}, th = state.cmpSources.thbc || {};
+    const f = (v) => Number(toDisplay(v).toFixed(2));
+    const aoa = [['STT', 'Đơn vị', 'Mã DA', 'Tên dự án', 'Tabmis KHV', 'Tabmis GN', 'ĐTKB KHV', 'ĐTKB GN', 'THBC KHV', 'THBC GN', 'Lệch ĐTKB−Tabmis', 'Lệch ĐTKB−THBC', 'Giải trình']];
+    getScopedProjects().forEach((p, i) => {
+      const t = p.code && tm[p.code] ? tm[p.code] : null, h = p.code && th[p.code] ? th[p.code] : null;
+      const dKhv = p.khv25 + p.khv26, dTt = p.tt25 + pTt26Adj(p);
+      aoa.push([i + 1, TREASURY_UNIT_NAMES[p.unit || 'nv1'] || p.unit, p.code || '', p.name, t ? f(t.khv || 0) : '', t ? f(t.tt || 0) : '', f(dKhv), f(dTt), h ? f(h.khv || 0) : '', h ? f(h.tt || 0) : '', t ? f(dTt - (t.tt || 0)) : '', h ? f(dTt - (h.tt || 0)) : '', (p.code && state.compareNotes[p.code]?.text) || '']);
+    });
+    exportMultiSheetExcel([{ name: 'So_sanh', rows: aoa }], `BCVDT_So_sanh_${state.activeYear}.xls`);
+    showToast('Đã xuất bảng so sánh đa nguồn!');
+  });
+  document.getElementById('rec-manual-search').addEventListener('input', renderAudit);
+
+  // Tab 5 COA + 2-Step Preview & Publish
+  document.getElementById('coa-preset-cap2').addEventListener('click', () => { state.coaFilters = Array(10).fill(''); state.coaFilters[2] = '2'; renderCOA(); });
+  document.getElementById('coa-reset').addEventListener('click', () => { state.coaFilters = Array(10).fill(''); renderCOA(); });
+  document.getElementById('btn-export-coa').addEventListener('click', () => {
+    const rows = [['Đơn vị', 'Mã DA', 'Tên dự án', ...state.segNames, 'Năm KHV', 'Số CT', `Số tiền (${UNIT_LABELS[state.outputUnit]})`]];
+    getFilteredCOA().forEach((r) => rows.push([r.u || 'nv1', r.c, r.n, ...r.s, r.y, r.cnt, Number(toDisplay(r.a).toFixed(2))]));
+    exportMultiSheetExcel([{ name: 'Loc_10_Phan_Doan', rows }], `BCVDT_Loc_10_PhanDoan_${state.activeYear}.xls`);
+    showToast('Đã xuất bảng lọc 10 phân đoạn!');
+  });
+
+  document.getElementById('btn-cancel-preview').addEventListener('click', () => {
+    state.stagedPreview = null;
+    document.getElementById('proc-preview-panel').classList.add('hidden');
+  });
+  document.getElementById('btn-publish-staged').addEventListener('click', async () => {
+    if (!state.stagedPreview?.stageId) return;
+    const khvResolutions = { investorChoice: {}, missingCodeMap: {} };
+    document.querySelectorAll('.khv-diff-choice').forEach((el) => { khvResolutions.investorChoice[el.dataset.code] = el.value; });
+    document.querySelectorAll('.khv-miss-code').forEach((el) => { if (el.value.trim()) khvResolutions.missingCodeMap[el.dataset.row] = el.value.trim(); });
+    const btn = document.getElementById('btn-publish-staged');
+    btn.disabled = true; btn.textContent = 'Đang ghi nhận & sao lưu…';
+    try {
+      const r = await apiFetch('/api/publish', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          stageId: state.stagedPreview.stageId,
+          reportDate: document.getElementById('pub-report-date').value.trim() || state.reportDate,
+          note: document.getElementById('pub-note').value.trim(),
+          khvResolutions,
+        }),
+      });
+      state.stagedPreview = null;
+      document.getElementById('proc-preview-panel').classList.add('hidden');
+      await loadDatasetForYear(state.activeYear);
+      appendLog(`✅ PUBLISH thành công: ${r.summary}`);
+      showToast(`Đã ghi nhận dữ liệu vào niên độ ${state.activeYear} (đã tạo bản sao lưu tự động)!`);
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      btn.disabled = false; btn.textContent = '✓ Ghi nhận vào hệ thống (Publish)';
+    }
+  });
+
+  document.getElementById('btn-khv-preview').addEventListener('click', async () => {
+    const r = await runMultiFileUpload('proc-khv-file', '/api/process/khv', 'proc-khv-status', false, { singleField: 'file' });
+    if (r) {
+      document.getElementById('proc-khv-status').innerHTML = `✅ Đọc được <strong>${r.summary.projectCount}</strong> dự án · Lệch CĐT: <strong>${r.summary.investorDiffCount}</strong> · Thiếu mã: <strong>${r.summary.missingCodeCount}</strong>. Kiểm tra khung Xem trước bên trên.`;
+      showUploadPreview(r);
+      appendLog(`KHV ${state.activeYear}: phân tích ${r.summary.projectCount} DA (${r.summary.investorDiffCount} lệch CĐT).`);
+    }
+  });
+  document.getElementById('btn-dtkb-run').addEventListener('click', async () => {
+    const r = await runMultiFileUpload('proc-dtkb-file', '/api/process/dtkb', 'proc-dtkb-status', true);
+    if (r) { const s = Object.entries(r.sheetStats || {}).map(([k, v]) => `${k}: ${v}`).join(' · '); document.getElementById('proc-dtkb-status').innerHTML = `✅ Đã tách động &amp; tải Excel: <strong>${s}</strong> (${r.totalRows} dòng).`; appendLog(`ĐTKB (tải Excel): ${s}`); showToast('Đã xử lý & tải file Chứng từ ĐTKB!'); }
+  });
+  document.getElementById('btn-dtkb-apply').addEventListener('click', async () => {
+    const r = await runMultiFileUpload('proc-dtkb-file', '/api/process/dtkb', 'proc-dtkb-status', false);
+    if (r) { document.getElementById('proc-dtkb-status').innerHTML = `✅ Đã tạo bản xem trước (${r.totalRows} dòng). Bấm <strong>Ghi nhận (Publish)</strong> bên trên để áp dụng.`; showUploadPreview(r); }
+  });
+  document.getElementById('btn-gdn-run').addEventListener('click', async () => {
+    const r = await runMultiFileUpload('proc-gdn-file', '/api/process/gdn', 'proc-gdn-status', true);
+    if (r) { document.getElementById('proc-gdn-status').innerHTML = `✅ Xong ${r.totalRows} dòng — Nguồn 53 &amp; 54: <strong>${r.rows5354Count}</strong> dòng.`; appendLog(`GDN: ${r.totalRows} dòng.`); showToast('Đã tải file Giấy đề nghị!'); }
+  });
+  document.getElementById('btn-gdn-apply').addEventListener('click', async () => {
+    const r = await runMultiFileUpload('proc-gdn-file', '/api/process/gdn', 'proc-gdn-status', false);
+    if (r) { document.getElementById('proc-gdn-status').innerHTML = `✅ Đã tạo bản xem trước nguồn 53–54 (${r.rows5354Count} dòng).`; showUploadPreview(r); }
+  });
+  document.getElementById('btn-tracuu-run').addEventListener('click', async () => {
+    const tcFiles = Array.from(document.getElementById('proc-tracuu-files').files || []);
+    const dtkbFile = document.getElementById('proc-tracuu-dtkb').files?.[0] || null;
+    if (!tcFiles.length) { showToast('Chọn ít nhất 1 file Tra cứu chứng từ (8.11).', 'warn'); return; }
+    const fd = new FormData();
+    tcFiles.forEach((f) => fd.append('tracuu', f));
+    if (dtkbFile) fd.append('dtkb', dtkbFile);
+    document.getElementById('proc-tracuu-status').textContent = 'Đang đối chiếu và bổ sung cột I…';
+    try {
+      const r = await apiFetch('/api/process/tracuu', { method: 'POST', body: fd });
+      if (r.xlsxBase64) downloadBase64Xlsx(r.xlsxBase64, r.filename);
+      document.getElementById('proc-tracuu-status').innerHTML = `✅ Đã bù <strong>${r.filledI}/${r.emptyIFound}</strong> ô trống cột I.`;
+      appendLog(`Tra cứu 8.11: bù ${r.filledI}/${r.emptyIFound} ô trống cột I.`);
+      showToast('Đã bổ sung cột I!');
+    } catch (err) { document.getElementById('proc-tracuu-status').textContent = `❌ ${err.message}`; showToast(err.message, 'error'); }
+  });
+  document.getElementById('btn-tabmis-apply').addEventListener('click', async () => {
+    const r = await runMultiFileUpload('proc-tabmis-file', '/api/process/tabmis', 'proc-cmp-status', true);
+    if (r) { document.getElementById('proc-cmp-status').innerHTML = `✅ Đã xử lý ${r.nonZeroRows}/${r.totalRows} dòng Tabmis (${r.projectCount} mã dự án).`; if (!r.offlineApplied) showUploadPreview(r); else showToast(`Đã nạp ${r.projectCount} mã DA Tabmis (offline)!`); }
+  });
+  document.getElementById('btn-thbc-apply').addEventListener('click', async () => {
+    const r = await runMultiFileUpload('proc-thbc-file', '/api/process/thbc', 'proc-cmp-status', false, { singleField: 'file' });
+    if (r) { document.getElementById('proc-cmp-status').innerHTML = `✅ Đã phân tích THBC (${r.projectCount} mã dự án).`; showUploadPreview(r); }
+  });
+  document.getElementById('btn-adv-apply').addEventListener('click', async () => {
+    const r = await runMultiFileUpload('proc-adv-file', '/api/process/advances', 'proc-log', false, {
+      singleField: 'file', refDate: document.getElementById('proc-adv-refdate').value || `${state.activeYear}-12-24`,
+    });
+    if (r) { appendLog(`Dư tạm ứng 3-6-9: xem trước ${r.count} nhóm.`); showUploadPreview(r); }
+  });
+
+  // Admin Console
+  document.getElementById('btn-admin-modal').addEventListener('click', async () => {
+    try {
+      const ac = await apiFetch('/api/admin/access');
+      state.accessControl = ac;
+      state.rbacDraft = (ac.users || []).map((u) => ({ ...u, units: [...(u.units || [])] }));
+      renderRbacTable();
+      switchAdminTab('users');
+      document.getElementById('admin-modal').classList.remove('hidden');
+    } catch (err) { showToast(err.message, 'error'); }
+  });
+  document.getElementById('btn-close-admin').addEventListener('click', () => document.getElementById('admin-modal').classList.add('hidden'));
+  document.querySelectorAll('.admin-tab-btn').forEach((b) => b.addEventListener('click', () => switchAdminTab(b.dataset.adminTab)));
+  document.getElementById('rbac-new-role').addEventListener('change', (e) => {
+    const inp = document.getElementById('rbac-new-units');
+    inp.value = e.target.value === 'specialist' ? 'nv1' : 'ALL';
+    inp.disabled = e.target.value !== 'specialist';
+  });
+  document.getElementById('btn-rbac-add').addEventListener('click', () => {
+    const email = document.getElementById('rbac-new-email').value.trim().toLowerCase();
+    const name = document.getElementById('rbac-new-name').value.trim();
+    const role = document.getElementById('rbac-new-role').value;
+    const unitsRaw = document.getElementById('rbac-new-units').value;
+    if (!email.includes('@')) { showToast('Vui lòng nhập email hợp lệ.', 'warn'); return; }
+    if (state.rbacDraft.some((u) => u.email === email)) { showToast('Email đã tồn tại trong bảng.', 'warn'); return; }
+    const units = role === 'specialist' ? unitsRaw.split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean) : ['ALL'];
+    state.rbacDraft.push({ email, name: name || email.split('@')[0], role, units: units.length ? units : ['nv1'], active: true });
+    document.getElementById('rbac-new-email').value = ''; document.getElementById('rbac-new-name').value = '';
+    renderRbacTable();
+  });
+  document.getElementById('btn-save-access').addEventListener('click', async () => {
+    try {
+      const r = await apiFetch('/api/admin/access', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ users: state.rbacDraft }) });
+      state.accessControl = r.accessControl;
+      state.rbacDraft = r.accessControl.users.map((u) => ({ ...u, units: [...(u.units || [])] }));
+      renderRbacTable();
+      showToast(`Đã lưu ${r.accessControl.users.length} tài khoản RBAC.`);
+    } catch (err) { showToast(err.message, 'error'); }
+  });
+  document.getElementById('btn-create-year').addEventListener('click', async () => {
+    const yr = Number(document.getElementById('admin-new-year').value);
+    try {
+      const res = await apiFetch('/api/years', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fiscalYear: yr }) });
+      const yRes = await apiFetch('/api/years');
+      state.availableYears = yRes.years;
+      await loadDatasetForYear(yr);
+      showToast(`Đã khởi tạo niên độ ${yr} (chuyển tiếp ${res.carriedAdvanceGroups || 0} nhóm tạm ứng)!`);
+      document.getElementById('admin-modal').classList.add('hidden');
+    } catch (err) { showToast(err.message, 'error'); }
+  });
+  document.getElementById('btn-refresh-backups').addEventListener('click', loadAdminBackups);
+  document.getElementById('btn-refresh-logs').addEventListener('click', loadAdminLogs);
+  document.getElementById('btn-export-offline-enc').addEventListener('click', async () => {
+    const p1 = document.getElementById('offline-export-pwd').value;
+    const p2 = document.getElementById('offline-export-pwd2').value;
+    const st = document.getElementById('offline-export-status');
+    if (p1.length < 8) { showToast('Mật khẩu phải có tối thiểu 8 ký tự.', 'warn'); return; }
+    if (p1 !== p2) { showToast('Mật khẩu xác nhận không khớp.', 'warn'); return; }
+    st.classList.remove('hidden'); st.textContent = 'Đang tạo và mã hóa AES-256-GCM trên máy chủ…';
+    try {
+      const r = await apiFetch('/api/admin/export-offline', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fiscalYear: state.activeYear, password: p1 }) });
+      downloadTextFile(r.html, r.filename);
+      document.getElementById('offline-export-pwd').value = '';
+      document.getElementById('offline-export-pwd2').value = '';
+      st.innerHTML = `✅ Đã tạo &amp; tải tệp <strong>${escapeHtml(r.filename)}</strong> (${r.sizeKB} KB, mã hóa AES-256-GCM).`;
+      showToast('Đã tải bản dự phòng Offline mã hóa AES-256-GCM!');
+    } catch (err) {
+      st.textContent = `❌ ${err.message}`;
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('btn-logout')?.addEventListener('click', async () => { if (!OFFLINE) await signOutUser(); });
+  document.getElementById('btn-signout-gate')?.addEventListener('click', async () => { if (!OFFLINE) await signOutUser(); });
+}
+
+// ================= BOOTSTRAP (UNIFIED SERVER + OFFLINE ADAPTER) =================
+async function bootstrap() {
+  installCopyGuards();
+  bindEvents();
+
+  if (OFFLINE) {
+    state.user = OFFLINE.user;
+    document.getElementById('auth-gate').classList.add('hidden');
+    document.getElementById('app-shell').classList.remove('hidden');
+    document.getElementById('btn-logout').classList.add('hidden');
+    document.getElementById('hdr-mode-badge').textContent = OFFLINE.modeLabel;
+    applyWatermark(OFFLINE.watermarkLabel);
+    applyRoleUI();
+    const saved = OFFLINE.loadWorkspace() || {};
+    if (saved.activeUnit) state.activeUnit = saved.activeUnit;
+    if (saved.outputUnit) state.outputUnit = saved.outputUnit;
+    if (saved.manualAdj) state.manualAdj = saved.manualAdj;
+    if (saved.manualNote) state.manualNote = saved.manualNote;
+    if (saved.appliedCodes) state.appliedCodes = saved.appliedCodes;
+    if (Array.isArray(saved.snapshots) && saved.snapshots.length) state.snapshots = saved.snapshots;
+    const yRes = await apiFetch('/api/years');
+    state.availableYears = yRes.years || [2026];
+    await loadDatasetForYear(state.availableYears[0] || 2026);
+    if (saved.compareNotes) Object.assign(state.compareNotes, saved.compareNotes);
+    if (saved.periodNotes) Object.assign(state.periodNotes, saved.periodNotes);
+    rerenderActive();
+    return;
+  }
+
+  const fb = await initFirebaseClient();
+  if (!fb) return;
+  state.fbAuth = fb.auth;
+
+  const fallbackBox = document.getElementById('embedded-fallback');
+  document.getElementById('standalone-open-link').href = fb.standaloneUrl;
+  if (window.self !== window.top) fallbackBox.classList.remove('hidden');
+
+  const errBox = document.getElementById('auth-error-box');
+  document.getElementById('btn-google-signin')?.addEventListener('click', async () => {
+    errBox.classList.add('hidden');
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      const code = err?.code || '';
+      if (['auth/popup-blocked', 'auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/unauthorized-domain'].includes(code)) {
+        fallbackBox.classList.remove('hidden');
+      }
+      errBox.textContent = `Không thể đăng nhập (${code || err.message}). Hãy thử lại hoặc mở trực tiếp trên trình duyệt.`;
+      errBox.classList.remove('hidden');
+    }
+  });
+
+  watchAuth(async (fbUser) => {
+    if (state.workspaceUnsub) { state.workspaceUnsub(); state.workspaceUnsub = null; }
+    state.workspaceLoaded = false;
+    if (!fbUser) {
+      state.user = null;
+      document.getElementById('app-shell').classList.add('hidden');
+      document.getElementById('auth-gate').classList.remove('hidden');
+      document.getElementById('btn-signout-gate')?.classList.add('hidden');
+      applyWatermark('BCVDT NỘI BỘ');
+      return;
+    }
+    try {
+      const me = await apiFetch('/api/me');
+      state.user = me.user;
+      state.accessControl = me.accessControl;
+      errBox.classList.add('hidden');
+      document.getElementById('auth-gate').classList.add('hidden');
+      document.getElementById('app-shell').classList.remove('hidden');
+      document.getElementById('hdr-user-short').textContent = me.user.email;
+      applyRoleUI();
+      applyWatermark(`${me.user.email} (${me.user.role.toUpperCase()})`);
+
+      state.workspaceUnsub = subscribeUserWorkspace(fbUser.uid, (ws) => {
+        if (ws) {
+          if (ws.activeUnit) state.activeUnit = ws.activeUnit;
+          if (ws.outputUnit) state.outputUnit = ws.outputUnit;
+          if (ws.manualAdj) state.manualAdj = ws.manualAdj;
+          if (ws.manualNote) state.manualNote = ws.manualNote;
+          if (ws.appliedCodes) state.appliedCodes = ws.appliedCodes;
+          if (Array.isArray(ws.snapshots) && ws.snapshots.length) state.snapshots = ws.snapshots;
+          if (state.projects.length) rerenderActive();
+        }
+        state.workspaceLoaded = true;
+      });
+
+      const yRes = await apiFetch('/api/years');
+      state.availableYears = yRes.years || [2026];
+      await loadDatasetForYear(state.availableYears[0] || 2026);
+    } catch (err) {
+      document.getElementById('app-shell').classList.add('hidden');
+      document.getElementById('auth-gate').classList.remove('hidden');
+      document.getElementById('btn-signout-gate')?.classList.remove('hidden');
+      errBox.textContent = err.message;
+      errBox.classList.remove('hidden');
+    }
+  });
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootstrap);
+else bootstrap();

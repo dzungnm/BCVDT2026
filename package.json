@@ -1,0 +1,15 @@
+{
+  "name": "bcvdt",
+  "version": "4.0.0",
+  "description": "BCVDT - Hệ thống Báo cáo & Xử lý Dữ liệu Chi Đầu Tư Công (Đa niên độ)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "seed": "node scripts/seed-firestore.mjs",
+    "build:offline": "node scripts/build-offline.mjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

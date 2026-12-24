@@ -1,0 +1,160 @@
+{
+  "entities": {
+    "FiscalDatasetChunk": {
+      "title": "FiscalDatasetChunk",
+      "description": "Server-managed fiscal year dataset chunk (meta, projects, vouchers, advances, compare) stored and served exclusively via verified backend API.",
+      "type": "object",
+      "properties": {
+        "fiscalYear": {
+          "type": "number",
+          "description": "Fiscal year (e.g. 2026, 2027)"
+        },
+        "chunkType": {
+          "type": "string",
+          "description": "Chunk type: meta, projects, vouchers, advances, compare",
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last update",
+          "maxLength": 64
+        },
+        "updatedBy": {
+          "type": "string",
+          "description": "Email of updater",
+          "maxLength": 200
+        },
+        "payload": {
+          "type": "string",
+          "description": "Serialized JSON payload for the chunk"
+        }
+      },
+      "required": ["fiscalYear", "chunkType", "updatedAt", "payload"]
+    },
+    "AccessControlConfig": {
+      "title": "AccessControlConfig",
+      "description": "Server-managed RBAC users list with role (admin, specialist, leader) and assigned unit scopes.",
+      "type": "object",
+      "properties": {
+        "users": {
+          "type": "array",
+          "description": "List of authorized user objects { email, name, role, units, active }"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last update",
+          "maxLength": 64
+        }
+      },
+      "required": ["users", "updatedAt"]
+    },
+    "DatasetBackup": {
+      "title": "DatasetBackup",
+      "description": "Server-managed gzip+base64 full fiscal year backup for rollback (max 5 kept per year).",
+      "type": "object",
+      "properties": {
+        "fiscalYear": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "createdBy": { "type": "string", "maxLength": 200 },
+        "reason": { "type": "string", "maxLength": 200 },
+        "sizeBytes": { "type": "number" },
+        "payloadGzipB64": { "type": "string" }
+      },
+      "required": ["fiscalYear", "createdAt", "createdBy", "payloadGzipB64"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Server-managed security, RBAC, publish, and offline export audit log entry.",
+      "type": "object",
+      "properties": {
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string", "maxLength": 64 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorRole": { "type": "string", "maxLength": 32 },
+        "fiscalYear": { "type": "number" },
+        "target": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "string", "maxLength": 400 }
+      },
+      "required": ["timestamp", "action", "actorEmail"]
+    },
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Per-user workspace preferences, manual adjustments, notes, applied project codes, and progress snapshots.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the workspace owner",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address",
+          "maxLength": 200
+        },
+        "activeYear": {
+          "type": "number",
+          "description": "Selected fiscal year"
+        },
+        "activeUnit": {
+          "type": "string",
+          "description": "Selected treasury unit filter",
+          "maxLength": 32
+        },
+        "outputUnit": {
+          "type": "number",
+          "description": "Display unit factor (1, 1000, 1000000, 1000000000)"
+        },
+        "reportDate": {
+          "type": "string",
+          "description": "Display report date string",
+          "maxLength": 32
+        },
+        "manualAdj": {
+          "type": "object",
+          "description": "Map of project key to manual adjustment amount"
+        },
+        "manualNote": {
+          "type": "object",
+          "description": "Map of project key to note text"
+        },
+        "appliedCodes": {
+          "type": "object",
+          "description": "Map of KHV row index to applied project code"
+        },
+        "snapshots": {
+          "type": "array",
+          "description": "Saved time-series progress snapshots"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last update",
+          "maxLength": 64
+        }
+      },
+      "required": ["ownerId", "activeYear", "outputUnit", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/fiscalDatasets/{docId}": {
+      "schema": "FiscalDatasetChunk",
+      "description": "Server-owned multi-year fiscal data chunks (no direct client access)."
+    },
+    "/accessControl/{docId}": {
+      "schema": "AccessControlConfig",
+      "description": "Server-owned RBAC users list (no direct client access)."
+    },
+    "/datasetBackups/{docId}": {
+      "schema": "DatasetBackup",
+      "description": "Server-owned rollback backups (no direct client access)."
+    },
+    "/auditLogs/{docId}": {
+      "schema": "AuditLog",
+      "description": "Server-owned audit log entries (no direct client access)."
+    },
+    "/userWorkspaces/{workspaceId}": {
+      "schema": "UserWorkspace",
+      "description": "Per-user persistent workspace state keyed by Firebase Auth UID."
+    }
+  }
+}
