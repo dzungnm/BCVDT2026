@@ -67,6 +67,8 @@
               <p class="hdr-meta">
                 <span id="hdr-unit-badge">KV VII - NV1</span>
                 <span>•</span>
+                <span id="hdr-window-badge" class="pill pill-teal" style="font-size:10.5px;">Khung: 01/01/2026 – 28/02/2027</span>
+                <span>•</span>
                 <span id="hdr-date-badge">Số liệu: 24/12/2026</span>
                 <span>•</span>
                 <span id="hdr-counts-badge">Đang tải dữ liệu…</span>
@@ -110,6 +112,7 @@
             <span id="badge-issues" class="tab-badge">0</span>
           </button>
           <button id="nav-tab-process" data-tab="process" class="tab-btn" type="button">5. Xử lý &amp; Nạp dữ liệu</button>
+          <button id="nav-tab-demo" data-tab="demo" class="tab-btn hidden" type="button">6. Demo Cấp 4 &amp; PGD</button>
         </nav>
       </div>
     </header>
@@ -186,20 +189,36 @@
           <button data-goto-tab="reconcile" class="btn-link" style="color:#9f1239;" type="button">Xem chi tiết đối chiếu →</button>
         </div>
 
-        <div class="grid grid-2-1">
-          <div class="card">
-            <div class="row-between" style="margin-bottom:10px;">
+        <div class="card">
+          <div class="row-between" style="margin-bottom:10px;">
+            <div>
               <strong>Số liệu giải ngân theo Chủ đầu tư (Top 10)</strong>
-              <span id="chart-unit-lbl-1" class="text-muted" style="font-size:11px;">ĐVT: Triệu đồng</span>
+              <div class="text-muted" style="font-size:11px;">Hiển thị đầy đủ tên đơn vị, tổng KHV &amp; tỷ lệ (%) trên đầu cột — di chuột hoặc bấm vào cột để xem chi tiết.</div>
             </div>
-            <div class="chart-box"><canvas id="chart-investor-stack"></canvas></div>
+            <span id="chart-unit-lbl-1" class="text-muted" style="font-size:11px;">ĐVT: Triệu đồng</span>
           </div>
-          <div class="card">
-            <div class="row-between" style="margin-bottom:8px;">
-              <strong>Cơ cấu nguồn vốn</strong>
-              <span class="text-muted" style="font-size:11px;">8 nhóm nguồn</span>
+          <div class="chart-box-lg"><canvas id="chart-investor-stack"></canvas></div>
+        </div>
+
+        <div class="card">
+          <div class="row-between" style="margin-bottom:10px;">
+            <div>
+              <strong>Cơ cấu nguồn vốn — So sánh Kế hoạch vốn &amp; Giải ngân</strong>
+              <div id="source-donut-note" class="text-muted" style="font-size:11px;">Bấm vào lát biểu đồ hoặc dòng nguồn bên cạnh (hoặc chọn bộ lọc ở trên) để đồng bộ cả 2 vòng tròn.</div>
             </div>
-            <div class="chart-box-sm"><canvas id="chart-source-donut"></canvas></div>
+            <button id="btn-clear-src-filter" class="btn-xs hidden" type="button">✕ Xem tất cả nguồn</button>
+          </div>
+          <div class="grid grid-2-1" style="align-items:center;">
+            <div class="donut-pair">
+              <div>
+                <div class="donut-col-title">Cơ cấu Kế hoạch vốn (KHV)</div>
+                <div class="chart-box-sm"><canvas id="chart-khv-donut"></canvas></div>
+              </div>
+              <div>
+                <div class="donut-col-title">Cơ cấu Giải ngân</div>
+                <div class="chart-box-sm"><canvas id="chart-source-donut"></canvas></div>
+              </div>
+            </div>
             <div id="source-breakdown-list" class="breakdown-list"></div>
           </div>
         </div>
@@ -637,6 +656,22 @@
             </div>
           </div>
 
+          <details id="rec-cross-card" class="card-flush card-indigo" open>
+            <summary class="card-head" style="cursor:pointer;list-style:none;background:#eef2ff;color:#312e81;">
+              <strong>Chứng từ khác năm KHV cần chốt logic (C205a nộp trả / DC điều chỉnh)</strong>
+              <span id="rec-cross-badge" class="pill pill-indigo">0 nhóm</span>
+            </summary>
+            <div style="padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:11.5px;color:#475569;">
+              <strong>Đề xuất nguyên tắc hạch toán chờ duyệt:</strong> Chứng từ <code>C205a</code> / <code>DC</code> <strong>cùng năm KHV</strong> được cộng/trừ trực tiếp vào giải ngân năm đó. Chứng từ <strong>khác năm KHV</strong> (vd: hoàn trả năm 2023/2025 phát sinh trong năm 2026) tạm <strong>tách riêng ở bảng dưới</strong> — đề xuất 3 phương án: <em>(A) Đưa vào KHV kéo dài nếu năm = N−1; (B) Theo dõi riêng giảm trừ lũy kế không trừ KHV năm N; (C) Loại khỏi báo cáo giải ngân năm N và chỉ trừ Dư tạm ứng.</em>
+            </div>
+            <div class="table-wrap-sm">
+              <table class="data-table">
+                <thead><tr><th class="center">Loại CT</th><th class="center">Đơn vị</th><th class="center">Năm KHV gốc</th><th>Mã DA</th><th>Tên dự án</th><th class="center">Nguồn</th><th class="num">Số tiền</th><th>Lý do tách riêng</th></tr></thead>
+                <tbody id="rec-cross-tbody"></tbody>
+              </table>
+            </div>
+          </details>
+
           <div class="card-flush">
             <div class="card-head"><strong>Gợi ý ghép Tên ↔ Mã dự án &amp; Mã cha–con</strong><span id="rec-suggest-badge" class="pill pill-teal">0 gợi ý</span></div>
             <div class="table-wrap-sm">
@@ -677,6 +712,18 @@
         </div>
 
         <div id="proc-panel-tools" class="section-stack">
+          <!-- Trạng thái các file đã nạp vào hệ thống -->
+          <div id="proc-last-uploads-card" class="card section-stack" style="gap:10px;">
+            <div class="row-between">
+              <div>
+                <strong>Trạng thái các file dữ liệu đang gắn vào niên độ <span id="proc-uploads-year-lbl">2026</span></strong>
+                <div class="text-muted" style="font-size:11.5px;">Cho biết chính xác mỗi file sau khi Ghi nhận (Publish) được lưu vào phân vùng nào trên máy chủ Firestore và lúc nào.</div>
+              </div>
+              <span class="pill pill-teal">2 trụ cột: Giải ngân (KHV) &amp; Dư tạm ứng (3–6–9)</span>
+            </div>
+            <div id="proc-last-uploads-grid" class="upload-status-grid"></div>
+          </div>
+
           <!-- Khung Xem trước & Xác nhận Ghi nhận (Publish) -->
           <div id="proc-preview-panel" class="preview-card hidden">
             <div class="row-between">
@@ -688,6 +735,7 @@
             </div>
             <div id="preview-metrics" class="preview-metric-grid"></div>
             <div id="preview-warnings" class="section-stack" style="gap:6px;"></div>
+            <div id="preview-diag-box" class="diag-box hidden"></div>
             <div id="preview-khv-diffs" class="section-stack hidden" style="gap:10px;"></div>
             <div id="preview-publish-bar" class="row-between" style="border-top:1px solid #99f6e4;padding-top:10px;">
               <div class="row-wrap">
@@ -704,12 +752,12 @@
               <strong>0. Nạp File Kế hoạch vốn (KHV) &amp; Rà soát Chủ đầu tư (Đa niên độ)</strong>
               <span class="pill pill-amber">Chỉ Quản trị viên</span>
             </div>
-            <div class="text-muted" style="font-size:11.5px;">Chuẩn cấu trúc file KHV hiện tại (Triệu đồng). Tự đối chiếu theo Mã DA (7 số) với niên độ trước, cảnh báo dự án <strong>đổi Chủ đầu tư / dự án mới / thiếu mã / trùng mã</strong> để duyệt trước khi Ghi nhận.</div>
+            <div class="text-muted" style="font-size:11.5px;">Hỗ trợ cả 2 mẫu: <strong>(1) Sheet KHVKD / KHV năm</strong> và <strong>(2) Sổ theo dõi các cột QĐ giao vốn</strong> (tự động cộng gộp nhiều dòng cùng mã DA 7 số, chống trùng lặp và <strong>chặn ghi nhận nếu tổng KHV = 0</strong>). Nếu file chỉ cập nhật năm nay, hệ thống có tùy chọn <em>Giữ nguyên KHV kéo dài hiện có</em>.</div>
             <div class="row-wrap">
               <input type="file" id="proc-khv-file" accept=".xlsx,.xls" class="inp" style="flex:1;min-width:240px;" />
               <button id="btn-khv-preview" class="btn btn-amber" type="button">Phân tích &amp; So sánh CĐT</button>
             </div>
-            <div id="proc-khv-status" class="status-box">Chọn file KHV chuẩn của niên độ đang mở để kiểm tra thay đổi.</div>
+            <div id="proc-khv-status" class="status-box">Chọn file KHV của niên độ đang mở để kiểm tra thay đổi trước khi Ghi nhận.</div>
           </div>
 
           <div class="grid grid-2">
@@ -814,6 +862,126 @@
                 </tr>
               </thead>
               <tbody id="coa-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= TAB 6: DEMO MỞ RỘNG (CẤP 4 & PGD) — ADMIN ONLY ================= -->
+      <section id="tab-demo" class="section-stack hidden">
+        <div class="demo-banner row-between">
+          <div>
+            <strong style="font-size:14px;">🧪 BẢN XEM TRƯỚC KIẾN TRÚC MỞ RỘNG — NGÂN SÁCH CẤP 4 (M = 4) &amp; ĐƠN VỊ TRỰC THUỘC (PGD)</strong>
+            <div style="margin-top:3px;">Kết hợp <strong>dữ liệu chứng từ thực tế Cấp 4 (M=4)</strong> đang có trong sổ ĐTKB với <strong>các dự án minh họa [DEMO]</strong> để Anh/Chị duyệt bố cục, quy tắc phân cấp và luồng gửi/duyệt trước khi mở quyền cho các PGD. Không ảnh hưởng đến báo cáo chính thức NV1 (Cấp 2).</div>
+          </div>
+          <span class="pill pill-indigo">Chỉ Quản trị viên xem thử</span>
+        </div>
+
+        <div class="card">
+          <div class="grid grid-4">
+            <div>
+              <label class="field-lbl">Cấp ngân sách (Cột M)</label>
+              <select id="demo-level-filter" class="sel">
+                <option value="ALL">Tất cả cấp (2 + 4 + 1)</option>
+                <option value="4" selected>Ngân sách Cấp 4 (M = 4 — Xã/Phường)</option>
+                <option value="2">Ngân sách Cấp 2 (M = 2 — Tỉnh)</option>
+                <option value="1">Ngân sách Cấp 1 (M = 1 — Trung ương)</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-lbl">Đơn vị / PGD trực thuộc</label>
+              <select id="demo-unit-filter" class="sel">
+                <option value="ALL">Toàn Khu vực VII (NV1 + PGD)</option>
+                <option value="nv1">KV VII - NV1</option>
+                <option value="gd1">PGD số 1</option>
+                <option value="gd2">PGD số 2</option>
+                <option value="gd4">PGD số 4</option>
+                <option value="gd5">PGD số 5</option>
+                <option value="gd6">PGD số 6</option>
+                <option value="gd7">PGD số 7</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-lbl">Nguồn vốn mở rộng (Cột T)</label>
+              <select id="demo-src-filter" class="sel">
+                <option value="ALL">Tất cả nguồn (gồm 12, 36, 42–64)</option>
+                <option value="12">Nguồn 12 — Chi thường xuyên/đặc thù (M=4)</option>
+                <option value="36">Nguồn 36 — Nguồn khác mở rộng (M=4)</option>
+                <option value="42">Nguồn 42/62 — XDCB tập trung</option>
+                <option value="43">Nguồn 43/63 — Cấp trên hỗ trợ</option>
+                <option value="44">Nguồn 44/64 — Tiền sử dụng đất</option>
+                <option value="45">Nguồn 45/65 — Xổ số kiến thiết</option>
+                <option value="49">Nguồn 49 — Dự phòng ngân sách</option>
+              </select>
+            </div>
+            <div style="display:flex;align-items:flex-end;">
+              <button id="btn-demo-reset" class="btn btn-light" style="width:100%;" type="button">↺ Đặt lại bộ lọc Demo</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-4">
+          <div class="card"><div class="kpi-title">Số dòng / DA khớp lọc</div><div id="demo-kpi-cnt" class="kpi-val tabular-nums">0</div><div id="demo-kpi-cnt-sub" class="kpi-sub">Chứng từ thật + Mẫu Demo</div></div>
+          <div class="card"><div class="kpi-title">Tổng KHV minh họa</div><div id="demo-kpi-khv" class="kpi-val tabular-nums">0</div><div class="kpi-sub unit-lbl">Triệu đồng</div></div>
+          <div class="card card-teal"><div class="kpi-title text-teal">Đã giải ngân (C301)</div><div id="demo-kpi-tt" class="kpi-val text-teal tabular-nums">0</div><div class="kpi-sub unit-lbl">Triệu đồng</div></div>
+          <div class="card card-indigo"><div class="kpi-title" style="color:#4338ca;">Chứng từ chờ Admin duyệt</div><div id="demo-kpi-pending" class="kpi-val tabular-nums" style="color:#4338ca;">2</div><div class="kpi-sub">Mô phỏng luồng PGD → KV VII</div></div>
+        </div>
+
+        <div class="grid grid-2-1">
+          <div class="card">
+            <div class="row-between" style="margin-bottom:8px;">
+              <strong>So sánh KHV &amp; Giải ngân theo Cấp NS / Đơn vị (Demo)</strong>
+              <span class="text-muted" style="font-size:11px;">ĐVT: <span class="unit-lbl">Triệu đồng</span></span>
+            </div>
+            <div class="chart-box-md"><canvas id="chart-demo-comp"></canvas></div>
+          </div>
+          <div class="card section-stack" style="gap:10px;">
+            <strong>Mô phỏng luồng phê duyệt dữ liệu PGD</strong>
+            <div class="text-muted" style="font-size:11.5px;">Khi triển khai chính thức, mỗi PGD có tài khoản Chuyên viên riêng để gửi báo cáo Cấp 4; Admin KV VII duyệt mới gộp vào báo cáo tổng hợp.</div>
+            <div id="demo-approval-list" class="section-stack" style="gap:8px;"></div>
+          </div>
+        </div>
+
+        <div class="card-flush card-indigo">
+          <div class="card-head" style="background:#eef2ff;color:#312e81;">
+            <strong>Dữ liệu thực tế Ngân sách Cấp 4 (M = 4) &amp; các mức lọc đang có trong ĐTKB</strong>
+            <span id="demo-real-badge" class="pill pill-indigo">0 dòng</span>
+          </div>
+          <div class="table-wrap-sm">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="center">Loại</th>
+                  <th class="center">Đơn vị</th>
+                  <th class="center">Cấp (M)</th>
+                  <th class="center">Nguồn (T)</th>
+                  <th class="center">NDKT (L)</th>
+                  <th class="center">Năm KHV</th>
+                  <th>Mã DA</th>
+                  <th>Tên dự án / Nội dung</th>
+                  <th class="num">KHV</th>
+                  <th class="num">Giải ngân</th>
+                </tr>
+              </thead>
+              <tbody id="demo-real-m4-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card-flush">
+          <div class="card-head">
+            <strong>Đề xuất bảng quy tắc phân loại khi mở rộng cho các PGD trực thuộc</strong>
+            <span class="pill pill-teal">Chờ góp ý chỉnh sửa</span>
+          </div>
+          <div class="table-wrap-sm">
+            <table class="data-table">
+              <thead><tr><th>Nhóm / Phân đoạn mã</th><th>Cấp NS (M)</th><th>Nguồn (T) áp dụng</th><th>Đơn vị quản lý mặc định</th><th>Ghi chú hiển thị / phân quyền</th></tr></thead>
+              <tbody>
+                <tr><td><strong>ĐTC Tỉnh (hiện tại)</strong></td><td class="center mono">2</td><td class="mono">42, 43, 44, 45, 49, 53, 54, 62–64</td><td>KV VII - NV1</td><td>Tài khoản Admin &amp; Chuyên viên NV1; khớp KHV tỉnh</td></tr>
+                <tr><td><strong>ĐTC Xã/Phường (mở rộng)</strong></td><td class="center mono">4</td><td class="mono">44, 42, 12, 36, 49</td><td>PGD số 1, 2, 4, 5, 6, 7</td><td>Mỗi PGD tự nạp KHV xã/phường riêng; Admin gộp toàn KV</td></tr>
+                <tr><td><strong>Vốn TW / Bộ ngành</strong></td><td class="center mono">1</td><td class="mono">42, 53, 54, CTMTQG (R≠0)</td><td>KV VII - NV1 / PGD phụ trách</td><td>Báo cáo riêng tách khỏi chỉ tiêu giải ngân tỉnh</td></tr>
+                <tr><td><strong>Dư tạm ứng (3–6–9)</strong></td><td class="center mono">2 &amp; 4</td><td class="mono">Tất cả nguồn còn dư</td><td>Theo dõi xuyên năm theo đơn vị</td><td>Không reset đầu năm; phân quyền xem theo đúng PGD</td></tr>
+              </tbody>
             </table>
           </div>
         </div>
@@ -1001,10 +1169,19 @@
       <div id="admin-panel-years" class="section-stack hidden" style="gap:12px;">
         <div class="card card-teal section-stack" style="gap:8px;">
           <strong>Khởi tạo Niên độ mới (Chuyển tiếp Dư tạm ứng liên tục)</strong>
-          <div class="text-muted" style="font-size:11.5px;">Tạo niên độ mới với KHV trống (để nạp file KHV năm mới ở Tab 5) và tự động <strong>chuyển tiếp toàn bộ nhóm dư tạm ứng chưa thu hồi</strong> từ năm trước kèm ngày chứng từ gốc.</div>
+          <div class="text-muted" style="font-size:11.5px;">Tạo niên độ mới với KHV trống (khung theo dõi mặc định <code>01/01/N – 28/02/N+1</code>, có thể mở song song với năm cũ trong tháng 1–2) và tự động <strong>chuyển tiếp toàn bộ nhóm dư tạm ứng chưa thu hồi</strong> từ năm trước.</div>
           <div class="row-wrap">
             <input id="admin-new-year" type="number" min="2020" max="2100" value="2027" class="inp inp-sm" style="width:110px;" />
             <button id="btn-create-year" class="btn btn-teal" type="button">+ Tạo niên độ mới</button>
+          </div>
+        </div>
+        <div class="section-stack" style="gap:8px;">
+          <strong>Quản lý trạng thái &amp; Khung theo dõi các niên độ (Tách tháng 1–2)</strong>
+          <div class="table-wrap-sm">
+            <table class="data-table">
+              <thead><tr><th class="center">Niên độ</th><th>Khung thời gian theo dõi</th><th class="center">Trạng thái</th><th class="center">Thao tác</th></tr></thead>
+              <tbody id="admin-years-tbody"></tbody>
+            </table>
           </div>
         </div>
         <div class="section-stack" style="gap:8px;">

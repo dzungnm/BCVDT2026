@@ -346,6 +346,8 @@ export function scopeDatasetForUser(merged, user) {
   const allowedCodes = new Set(projects.map((p) => p.code).filter(Boolean));
   const c301 = (merged.c301_summary || []).filter((v) => allowed.has(v.u || 'nv1'));
   const c205a = (merged.c205a_rows || []).filter((v) => allowed.has(v.u || 'nv1'));
+  const dcRows = (merged.dc_rows || []).filter((v) => allowed.has(v.u || 'nv1'));
+  const crossYearVouchers = (merged.cross_year_vouchers || []).filter((v) => allowed.has(v.u || 'nv1'));
   const f53 = (merged.f53_summary || []).filter((v) => allowed.has(v.u || 'nv1'));
   const advances = (merged.advance_summary || []).filter((a) => allowed.has(a.unit || 'nv1'));
   const khvRows = allowNv1 ? (merged.khv_rows || []) : [];
@@ -359,7 +361,7 @@ export function scopeDatasetForUser(merged, user) {
   };
 
   const baseUnits = merged.meta?.units || [
-    { id: 'nv1', label: 'KV VII - NV1 (Khớp KHV chuẩn)' },
+    { id: 'nv1', label: 'KV VII - NV1' },
     { id: 'ALL', label: 'Toàn Khu vực VII (NV1 + 6 PGD)' },
     ...ALL_UNIT_IDS.filter((u) => u !== 'nv1').map((u) => ({ id: u, label: UNIT_LABELS[u] || u.toUpperCase() })),
   ];
@@ -374,6 +376,8 @@ export function scopeDatasetForUser(merged, user) {
     khv_rows: khvRows,
     c301_summary: c301,
     c205a_rows: c205a,
+    dc_rows: dcRows,
+    cross_year_vouchers: crossYearVouchers,
     f53_summary: f53,
     advance_summary: advances,
     tabmis: filterMapByCode(merged.tabmis),
@@ -628,12 +632,58 @@ export function createAppServer() {
 
       if (m === 'GET' && p === '/api/years') {
         const docs = await fsListCollection('fiscalDatasets');
-        const years = docs
+        const yearMeta = {};
+        const allYears = docs
           .filter((d) => d.data.chunkType === 'meta')
-          .map((d) => Number(d.data.fiscalYear))
-          .filter((y) => Number.isFinite(y))
+          .map((d) => {
+            const yr = Number(d.data.fiscalYear);
+            if (!Number.isFinite(yr)) return null;
+            let metaObj = {};
+            try { metaObj = JSON.parse(d.data.payload || '{}').meta || {}; } catch (_e) {}
+            const status = metaObj.status === 'closed' ? 'closed' : 'active';
+            yearMeta[yr] = {
+              fiscalYear: yr,
+              status,
+              tracking_window: metaObj.tracking_window || `01/01/${yr} – 28/02/${yr + 1}`,
+              report_date: metaObj.report_date || '',
+            };
+            return yr;
+          })
+          .filter((y) => y !== null)
           .sort((a, b) => b - a);
-        return sendJson(req, res, 200, { years: years.length ? years : [2026] });
+        const visibleYears = user.isAdmin
+          ? allYears
+          : allYears.filter((yr) => yearMeta[yr]?.status !== 'closed');
+        const years = visibleYears.length ? visibleYears : (allYears.length ? [allYears[0]] : [2026]);
+        if (!yearMeta[2026] && years.includes(2026)) {
+          yearMeta[2026] = { fiscalYear: 2026, status: 'active', tracking_window: '01/01/2026 – 28/02/2027', report_date: '' };
+        }
+        return sendJson(req, res, 200, { years, yearMeta });
+      }
+
+      const yrStatusMatch = p.match(/^\/api\/years\/(\d{4})\/status$/);
+      if (m === 'PUT' && yrStatusMatch) {
+        if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được đóng/mở hiển thị niên độ.' });
+        const year = Number(yrStatusMatch[1]);
+        const body = JSON.parse((await readBodyBuffer(req, 1024 * 32)).toString('utf8') || '{}');
+        const status = body.status === 'closed' ? 'closed' : 'active';
+        const chunks = await loadYearChunks(year);
+        if (!chunks) return sendJson(req, res, 404, { error: `Không tìm thấy niên độ ${year}.` });
+        chunks.meta.meta.status = status;
+        if (typeof body.trackingWindow === 'string' && body.trackingWindow.trim()) {
+          chunks.meta.meta.tracking_window = body.trackingWindow.trim().slice(0, 80);
+        } else if (!chunks.meta.meta.tracking_window) {
+          chunks.meta.meta.tracking_window = `01/01/${year} – 28/02/${year + 1}`;
+        }
+        await fsSet('fiscalDatasets', `${year}_meta`, {
+          fiscalYear: year, chunkType: 'meta', updatedAt: new Date().toISOString(), updatedBy: user.email, payload: JSON.stringify(chunks.meta),
+        });
+        await logAudit({
+          action: 'UPDATE_YEAR_STATUS', actorEmail: user.email, actorRole: user.role, fiscalYear: year,
+          target: `fiscalDatasets/${year}_meta`,
+          summary: `${status === 'closed' ? 'Dừng hiển thị' : 'Mở lại hiển thị'} niên độ ${year} (${chunks.meta.meta.tracking_window})`,
+        });
+        return sendJson(req, res, 200, { ok: true, fiscalYear: year, status, tracking_window: chunks.meta.meta.tracking_window });
       }
 
       const dsMatch = p.match(/^\/api\/dataset\/(\d{4})$/);
@@ -747,8 +797,11 @@ export function createAppServer() {
               report_date: `01/01/${year}`,
               advance_ref_date: refNewYear,
               base_unit: 'Triệu đồng',
+              status: 'active',
+              tracking_window: `01/01/${year} – 28/02/${year + 1}`,
+              last_uploads: {},
               units: [
-                { id: 'nv1', label: 'KV VII - NV1 (Khớp KHV chuẩn)' },
+                { id: 'nv1', label: 'KV VII - NV1' },
                 { id: 'ALL', label: 'Toàn Khu vực VII (NV1 + 6 PGD)' },
                 { id: 'gd1', label: 'PGD số 1' }, { id: 'gd2', label: 'PGD số 2' }, { id: 'gd4', label: 'PGD số 4' },
                 { id: 'gd5', label: 'PGD số 5' }, { id: 'gd6', label: 'PGD số 6' }, { id: 'gd7', label: 'PGD số 7' },
@@ -766,7 +819,7 @@ export function createAppServer() {
             source_breakdown: { xdcb: 0, ht: 0, dat: 0, xoso: 0, duphong: 0, oda: 0, vaylai: 0, other: 0, ctmtqg: 0 },
           },
           projects: { projects: [], khv_rows: [] },
-          vouchers: { c301_summary: [], c205a_rows: [], f53_summary: [] },
+          vouchers: { c301_summary: [], c205a_rows: [], dc_rows: [], cross_year_vouchers: [], f53_summary: [] },
           advances: { advance_summary: carriedAdvances },
           compare: { tabmis: {}, thbc: {}, notes: {} },
         };
@@ -851,7 +904,7 @@ export function createAppServer() {
             ],
             warnings: result.rows5354Count === 0 ? ['Không phát hiện dòng nguồn 53 hoặc 54 trong file đã chọn.'] : [],
           };
-          const stageId = user.isAdmin ? stageUpload({ type: 'gdn', fiscalYear, actorEmail: user.email, preview, data: { f53Summary: result.f53Summary, units } }) : null;
+          const stageId = user.isAdmin ? stageUpload({ type: 'gdn', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '), preview, data: { f53Summary: result.f53Summary, units } }) : null;
           return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: user.isAdmin });
         }
 
@@ -860,6 +913,8 @@ export function createAppServer() {
           if (!list.length) return sendJson(req, res, 400, { error: 'Chưa chọn file Chứng từ ĐTKB.' });
           const result = processDTKBFiles(list);
           const units = Object.keys(result.byUnitStats || {});
+          const crossYearC205a = (result.c205aRows || []).filter((r) => r.y && String(r.y) !== String(fiscalYear));
+          const crossYearDC = (result.dcRows || []).filter((r) => r.y && String(r.y) !== String(fiscalYear));
           const preview = {
             type: 'dtkb', title: 'Chứng từ ĐTKB (9.6 — Tách sheet động)', fiscalYear,
             metrics: [
@@ -867,15 +922,23 @@ export function createAppServer() {
               { label: 'Nhóm C301', value: result.c301Count },
               { label: 'Dòng C302 / C205a / DC', value: `${result.c302Count} / ${result.c205aCount} / ${result.dcCount}` },
               { label: 'Tổng tiền C301 (Trđ)', value: Number(result.totalAmountMillion.toFixed(2)) },
+              { label: 'Khác năm KHV (tách riêng)', value: `${crossYearC205a.length} C205a / ${crossYearDC.length} DC` },
               { label: 'Đơn vị', value: units.map((u) => UNIT_LABELS[u] || u).join(', ') },
             ],
-            warnings: result.totalRows === 0 ? ['Không đọc được dòng chứng từ nào — kiểm tra lại mẫu file 9.6.'] : [],
+            warnings: [
+              ...(result.totalRows === 0 ? ['Không đọc được dòng chứng từ nào — kiểm tra lại mẫu file 9.6.'] : []),
+              ...((crossYearC205a.length || crossYearDC.length) ? [`Có ${crossYearC205a.length + crossYearDC.length} nhóm chứng từ C205a/DC khác năm KHV ${fiscalYear} — sẽ tách vào mục rà soát để chốt logic trước khi cộng/trừ.`] : []),
+            ],
           };
-          const stageId = user.isAdmin ? stageUpload({ type: 'dtkb', fiscalYear, actorEmail: user.email, preview, data: { c301Summary: result.c301Summary, c205aRows: result.c205aRows, units } }) : null;
+          const stageId = user.isAdmin ? stageUpload({
+            type: 'dtkb', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '),
+            preview,
+            data: { c301Summary: result.c301Summary, c205aRows: result.c205aRows, dcRows: result.dcRows || [], budgetLevelStats: result.budgetLevelStats || {}, units },
+          }) : null;
           return sendJson(req, res, 200, {
             sheetStats: result.sheetStats, totalRows: result.totalRows,
             c301Count: result.c301Count, c302Count: result.c302Count, c205aCount: result.c205aCount, dcCount: result.dcCount,
-            totalAmountMillion: result.totalAmountMillion, byUnitStats: result.byUnitStats,
+            totalAmountMillion: result.totalAmountMillion, byUnitStats: result.byUnitStats, budgetLevelStats: result.budgetLevelStats,
             xlsxBase64: result.xlsxBase64, filename: result.filename,
             preview, stageId, canPublish: user.isAdmin,
           });
@@ -902,7 +965,7 @@ export function createAppServer() {
             ],
             warnings: ['Mỗi lần ghi nhận sẽ cập nhật lại nguồn đối chiếu Tabmis của niên độ hiện hành.'],
           };
-          const stageId = user.isAdmin ? stageUpload({ type: 'tabmis', fiscalYear, actorEmail: user.email, preview, data: { byProject: result.byProject } }) : null;
+          const stageId = user.isAdmin ? stageUpload({ type: 'tabmis', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '), preview, data: { byProject: result.byProject } }) : null;
           return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: user.isAdmin });
         }
 
@@ -920,7 +983,7 @@ export function createAppServer() {
             ],
             warnings: result.projectCount === 0 ? ['Không phát hiện mã dự án nào trong file THBC.'] : [],
           };
-          const stageId = user.isAdmin ? stageUpload({ type: 'thbc', fiscalYear, actorEmail: user.email, preview, data: { byProject: result.byProject } }) : null;
+          const stageId = user.isAdmin ? stageUpload({ type: 'thbc', fiscalYear, actorEmail: user.email, filename: f.originalname, preview, data: { byProject: result.byProject } }) : null;
           return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: user.isAdmin });
         }
 
@@ -941,7 +1004,7 @@ export function createAppServer() {
             ],
             warnings: result.count === 0 ? ['Không tìm thấy nhóm tạm ứng nào còn dư trong file.'] : [],
           };
-          const stageId = user.isAdmin ? stageUpload({ type: 'advances', fiscalYear, actorEmail: user.email, preview, data: { advanceSummary: result.advanceSummary, refDate } }) : null;
+          const stageId = user.isAdmin ? stageUpload({ type: 'advances', fiscalYear, actorEmail: user.email, filename: f.originalname, preview, data: { advanceSummary: result.advanceSummary, refDate } }) : null;
           return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: user.isAdmin });
         }
 
@@ -952,27 +1015,44 @@ export function createAppServer() {
           const curChunks = await loadYearChunks(fiscalYear);
           const prevChunks = await loadYearChunks(fiscalYear - 1);
           const refProjects = curChunks?.projects?.projects?.length ? curChunks.projects.projects : (prevChunks?.projects?.projects || []);
+          const existingKhvKd = Number(
+            (curChunks?.projects?.projects || [])
+              .filter((x) => (x.unit || 'nv1') === 'nv1')
+              .reduce((a, x) => a + (Number(x.khv25) || 0), 0)
+              .toFixed(4)
+          );
           const result = processKHVFile(f, refProjects, fiscalYear);
           const preview = {
-            type: 'khv', title: `Kế hoạch vốn (KHV) niên độ ${fiscalYear} — Sheet "${result.sheetName}"`, fiscalYear,
+            type: 'khv',
+            title: `Kế hoạch vốn (KHV) niên độ ${fiscalYear} — Sheet "${result.sheetName}"`,
+            fiscalYear,
+            filename: f.originalname,
+            zeroKhvBlocked: result.zeroKhvBlocked,
+            hasKdData: result.hasKdData,
+            existingKhvKd,
+            diagnosticColumns: result.diagnosticColumns,
             metrics: [
-              { label: 'Tổng dự án', value: result.summary.projectCount },
+              { label: 'Dự án duy nhất (từ số dòng)', value: `${result.summary.projectCount} (${result.summary.rawRowCount} dòng)` },
               { label: 'Tổng CĐT', value: result.summary.investorCount },
-              { label: 'KHV Năm nay / Kéo dài (Trđ)', value: `${result.summary.totalKhvCur.toLocaleString('vi-VN')} / ${result.summary.totalKhvKd.toLocaleString('vi-VN')}` },
-              { label: 'Cảnh báo lệch CĐT / Dự án mới / Thiếu mã / Trùng mã', value: `${result.summary.investorDiffCount} / ${result.summary.newProjectCount} / ${result.summary.missingCodeCount} / ${result.summary.duplicateCodeCount}` },
+              { label: `KHV năm ${fiscalYear} (Trđ)`, value: result.summary.totalKhvCur.toLocaleString('vi-VN') },
+              { label: 'KHV kéo dài (Trđ)', value: result.summary.totalKhvKd.toLocaleString('vi-VN') },
+              { label: 'Tổng KHV (Trđ)', value: result.summary.totalKhvAll.toLocaleString('vi-VN') },
+              { label: 'Mã gộp / Lệch CĐT / Mới / Thiếu mã', value: `${result.summary.mergedDuplicateCount} / ${result.summary.investorDiffCount} / ${result.summary.newProjectCount} / ${result.summary.missingCodeCount}` },
             ],
             warnings: [
-              ...(result.summary.investorDiffCount ? [`Phát hiện ${result.summary.investorDiffCount} dự án đổi Chủ đầu tư so với niên độ trước — vui lòng duyệt từng dòng bên dưới.`] : []),
+              ...(result.zeroKhvBlocked ? ['CHẶN GHI NHẬN: Tổng KHV đọc được bằng 0! Vui lòng kiểm tra cấu trúc cột trong hộp chẩn đoán bên dưới.'] : []),
+              ...(!result.zeroKhvBlocked && !result.hasKdData && existingKhvKd > 0 ? [`File này không có KHV kéo dài (hiện hệ thống đang có ${existingKhvKd.toLocaleString('vi-VN')} Trđ). Mặc định bật "Giữ nguyên KHV kéo dài hiện có".`] : []),
+              ...(result.summary.mergedDuplicateCount ? [`Đã tự động cộng gộp ${result.summary.mergedDuplicateCount} mã dự án xuất hiện ở nhiều dòng/QĐ thành 1 dự án duy nhất (chống nhân đôi số liệu).`] : []),
+              ...(result.summary.investorDiffCount ? [`Phát hiện ${result.summary.investorDiffCount} dự án đổi Chủ đầu tư so với dữ liệu trước — vui lòng duyệt từng dòng bên dưới.`] : []),
               ...(result.summary.missingCodeCount ? [`Có ${result.summary.missingCodeCount} dòng chưa có mã dự án (có gợi ý ghép mã tự động).`] : []),
-              ...(result.summary.duplicateCodeCount ? [`Có ${result.summary.duplicateCodeCount} mã dự án bị trùng trong file KHV.`] : []),
             ],
             investorDiffs: result.investorDiffs,
             newProjects: result.newProjects.slice(0, 50),
             missingCodes: result.missingCodes.slice(0, 50),
             duplicateCodes: result.duplicateCodes,
           };
-          const stageId = stageUpload({ type: 'khv', fiscalYear, actorEmail: user.email, preview, data: result });
-          return sendJson(req, res, 200, { summary: result.summary, preview, stageId, canPublish: true });
+          const stageId = stageUpload({ type: 'khv', fiscalYear, actorEmail: user.email, filename: f.originalname, preview, data: result });
+          return sendJson(req, res, 200, { summary: result.summary, preview, stageId, canPublish: !result.zeroKhvBlocked });
         }
 
         return sendJson(req, res, 404, { error: 'Không tìm thấy công cụ xử lý yêu cầu.' });
@@ -985,16 +1065,25 @@ export function createAppServer() {
         const staged = stagedUploads.get(stageId);
         if (!staged) return sendJson(req, res, 404, { error: 'Bản xem trước đã hết hạn hoặc không tồn tại. Vui lòng tải lại file.' });
 
+        // Safety guardrail: NEVER publish a KHV file whose total KHV parsed as 0
+        if (staged.type === 'khv' && (staged.data?.zeroKhvBlocked || (staged.data?.summary?.totalKhvAll || 0) <= 0)) {
+          return sendJson(req, res, 400, {
+            error: 'Hệ thống đã chặn Ghi nhận (Publish) vì tổng Kế hoạch vốn đọc được bằng 0. Vui lòng kiểm tra lại cấu trúc cột/sheet của file KHV.',
+          });
+        }
+
         const year = Number(staged.fiscalYear);
         const chunks = await loadYearChunks(year);
         if (!chunks) return sendJson(req, res, 404, { error: `Chưa khởi tạo niên độ ${year}.` });
 
         // Step A: Backup current state (auto-pruned to 5 most recent)
-        const backupId = await createYearBackup(year, user.email, `Trước Publish ${staged.type.toUpperCase()} (${body.note || 'Cập nhật định kỳ'})`);
+        const backupId = await createYearBackup(year, user.email, `Trước Publish ${staged.type.toUpperCase()} (${body.note || staged.filename || 'Cập nhật định kỳ'})`);
 
         const reportDate = String(body.reportDate || chunks.meta.meta.report_date || fmtDateVN(new Date())).slice(0, 32);
         chunks.meta.meta.report_date = reportDate;
+        if (!chunks.meta.meta.last_uploads) chunks.meta.meta.last_uploads = {};
         let summaryText = '';
+        let uploadMetaExtra = {};
 
         // Step B: Apply staged payload
         if (staged.type === 'gdn') {
@@ -1003,30 +1092,73 @@ export function createAppServer() {
           chunks.vouchers.f53_summary = [...kept, ...(staged.data.f53Summary || [])];
           chunks.meta.meta.gdn_53_54_count = chunks.vouchers.f53_summary.length;
           summaryText = `Publish GDN nguồn 53-54 (${staged.data.f53Summary.length} nhóm)`;
+          uploadMetaExtra = { groupCount: staged.data.f53Summary.length, target: `fiscalDatasets/${year}_vouchers` };
         } else if (staged.type === 'dtkb') {
           const uploadedUnits = new Set(staged.data.units || []);
           const keptC301 = (chunks.vouchers.c301_summary || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
           const keptC205a = (chunks.vouchers.c205a_rows || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
+          const keptDC = (chunks.vouchers.dc_rows || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
+          const keptCross = (chunks.vouchers.cross_year_vouchers || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
+
           chunks.vouchers.c301_summary = [...keptC301, ...(staged.data.c301Summary || [])];
           chunks.vouchers.c205a_rows = [...keptC205a, ...(staged.data.c205aRows || [])];
-          // Update project source breakdown & disbursed amounts for uploaded units safely
+          chunks.vouchers.dc_rows = [...keptDC, ...(staged.data.dcRows || [])];
+
+          // Build disbursement map using formula: C301 + DC (same year) - C205a (same year)
+          // Isolate cross-year C205a / DC vouchers into cross_year_vouchers for review
           const newMap = new Map();
-          for (const v of staged.data.c301Summary || []) {
-            const key = `${v.u || 'nv1'}|${v.c}`;
-            if (!v.c) continue;
-            if (!newMap.has(key)) newMap.set(key, { u: v.u || 'nv1', c: v.c, n: v.n, tt25: 0, tt26: 0, tt26_dat: 0, tt26_khac: 0, src: {} });
-            const g = newMap.get(key);
-            const amt = Number(v.a) || 0;
-            const bkt = classifySourceCode(v.s?.[9]) || 'other';
+          const ensureProj = (u, c, n) => {
+            const key = `${u || 'nv1'}|${c}`;
+            if (!newMap.has(key)) newMap.set(key, { u: u || 'nv1', c, n: n || c, tt25: 0, tt26: 0, tt26_dat: 0, tt26_khac: 0, src: {} });
+            return newMap.get(key);
+          };
+          const applyAmt = (g, amt, vYear, bkt) => {
             g.src[bkt] = Number(((g.src[bkt] || 0) + amt).toFixed(6));
-            if (String(v.y) === String(year)) {
+            if (String(vYear) === String(year)) {
               g.tt26 = Number((g.tt26 + amt).toFixed(6));
               if (bkt === 'dat') g.tt26_dat = Number((g.tt26_dat + amt).toFixed(6));
               else g.tt26_khac = Number((g.tt26_khac + amt).toFixed(6));
             } else {
               g.tt25 = Number((g.tt25 + amt).toFixed(6));
             }
+          };
+
+          for (const v of staged.data.c301Summary || []) {
+            if (!v.c) continue;
+            const g = ensureProj(v.u, v.c, v.n);
+            applyAmt(g, Number(v.a) || 0, v.y, classifySourceCode(v.s?.[9]) || 'other');
           }
+
+          const newCrossYear = [];
+          for (const v of staged.data.dcRows || []) {
+            if (!v.c) continue;
+            if (String(v.y) === String(year)) {
+              applyAmt(ensureProj(v.u, v.c, v.n), Number(v.a) || 0, v.y, classifySourceCode(v.s?.[9]) || 'other');
+            } else {
+              newCrossYear.push({
+                kind: 'DC', u: v.u || 'nv1', c: v.c, n: v.n || '', voucherYear: String(v.y || ''), fiscalYear: year,
+                srcCode: v.s?.[9] || '', a: Number(v.a) || 0, cnt: v.cnt || 1,
+                reason: `Điều chỉnh khác năm KHV (${v.y || '?'} ≠ ${year}) — chờ chốt logic`,
+              });
+            }
+          }
+          for (const v of staged.data.c205aRows || []) {
+            if (!v.c) continue;
+            if (String(v.y) === String(year)) {
+              // C205a nộp trả cùng năm -> giảm trừ giải ngân cùng năm
+              const rawAmt = Number(v.a) || 0;
+              const signedDelta = rawAmt > 0 ? -rawAmt : rawAmt;
+              applyAmt(ensureProj(v.u, v.c, v.n), signedDelta, v.y, classifySourceCode(v.s?.[9]) || 'other');
+            } else {
+              newCrossYear.push({
+                kind: 'C205a', u: v.u || 'nv1', c: v.c, n: v.n || '', voucherYear: String(v.y || ''), fiscalYear: year,
+                srcCode: v.s?.[9] || '', a: Number(v.a) || 0, cnt: v.cnt || 1,
+                reason: `Nộp trả khác năm KHV (${v.y || '?'} ≠ ${year}) — chờ chốt logic`,
+              });
+            }
+          }
+          chunks.vouchers.cross_year_vouchers = [...keptCross, ...newCrossYear];
+
           for (const p of chunks.projects.projects || []) {
             const key = `${p.unit || 'nv1'}|${p.code}`;
             if (newMap.has(key)) {
@@ -1045,55 +1177,108 @@ export function createAppServer() {
             });
           }
           chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary, 'nv1');
-          summaryText = `Publish DTKB (${staged.data.c301Summary.length} nhóm C301, đơn vị: ${[...uploadedUnits].join(',')})`;
+          summaryText = `Publish DTKB (${staged.data.c301Summary.length} nhóm C301, tách ${newCrossYear.length} nhóm khác năm, đơn vị: ${[...uploadedUnits].join(',')})`;
+          uploadMetaExtra = { c301Count: staged.data.c301Summary.length, crossYearCount: chunks.vouchers.cross_year_vouchers.length, target: `fiscalDatasets/${year}_vouchers` };
         } else if (staged.type === 'tabmis') {
           chunks.compare.tabmis = { ...(chunks.compare.tabmis || {}), ...(staged.data.byProject || {}) };
           chunks.meta.meta.tabmis_status = 'loaded';
           summaryText = `Publish Tabmis (${Object.keys(staged.data.byProject || {}).length} mã DA)`;
+          uploadMetaExtra = { projectCount: Object.keys(staged.data.byProject || {}).length, target: `fiscalDatasets/${year}_compare` };
         } else if (staged.type === 'thbc') {
           chunks.compare.thbc = { ...(chunks.compare.thbc || {}), ...(staged.data.byProject || {}) };
           chunks.meta.meta.thbc_status = 'loaded';
           summaryText = `Publish THBC (${Object.keys(staged.data.byProject || {}).length} mã DA)`;
+          uploadMetaExtra = { projectCount: Object.keys(staged.data.byProject || {}).length, target: `fiscalDatasets/${year}_compare` };
         } else if (staged.type === 'advances') {
           chunks.advances.advance_summary = staged.data.advanceSummary || [];
           chunks.meta.meta.advance_ref_date = staged.data.refDate || chunks.meta.meta.advance_ref_date;
           chunks.meta.meta.advance_group_count = chunks.advances.advance_summary.length;
           summaryText = `Publish Dư tạm ứng 3-6-9 (${chunks.advances.advance_summary.length} nhóm, mốc ${chunks.meta.meta.advance_ref_date})`;
+          uploadMetaExtra = { groupCount: chunks.advances.advance_summary.length, refDate: chunks.meta.meta.advance_ref_date, target: `fiscalDatasets/${year}_advances` };
         } else if (staged.type === 'khv') {
           const resMap = body.khvResolutions || {};
           const invChoices = resMap.investorChoice || {};
           const missingMap = resMap.missingCodeMap || {};
+          const keepExistingKhvKd = Boolean(resMap.keepExistingKhvKd);
           const diffLookup = new Map((staged.data.investorDiffs || []).map((d) => [d.code, d]));
-          const existingByCode = new Map();
-          for (const ep of chunks.projects.projects || []) if (ep.code && (ep.unit || 'nv1') === 'nv1') existingByCode.set(ep.code, ep);
 
-          const updatedNv1 = (staged.data.projects || []).map((np) => {
+          // 1-to-1 code map of existing NV1 projects (prevents double-attaching tt26!)
+          const existingByCode = new Map();
+          const consumedCodes = new Set();
+          for (const ep of chunks.projects.projects || []) {
+            if (!ep.code || (ep.unit || 'nv1') !== 'nv1') continue;
+            if (!existingByCode.has(ep.code)) existingByCode.set(ep.code, ep);
+          }
+
+          const updatedNv1 = [];
+          const seenNewCodes = new Set();
+          for (const np of staged.data.projects || []) {
             let code = np.code;
             if (!code && missingMap[np.row]) code = String(missingMap[np.row]).trim();
             let investor = np.investor;
             if (code && diffLookup.has(code) && invChoices[code] === 'keep_old') {
               investor = diffLookup.get(code).oldInvestor;
             }
-            const ex = code ? existingByCode.get(code) : null;
-            return {
+            if (code && seenNewCodes.has(code)) {
+              // Extra safeguard: merge duplicate resolved codes in-place
+              const target = updatedNv1.find((x) => x.code === code);
+              if (target) {
+                target.khv25 = Number((target.khv25 + (np.khv25 || 0)).toFixed(6));
+                target.khv26 = Number((target.khv26 + (np.khv26 || 0)).toFixed(6));
+                target.khv26_dat = Number((target.khv26_dat + (np.khv26_dat || 0)).toFixed(6));
+                target.khv26_khac = Number((target.khv26_khac + (np.khv26_khac || 0)).toFixed(6));
+                continue;
+              }
+            }
+            if (code) seenNewCodes.add(code);
+
+            const ex = code && !consumedCodes.has(code) ? existingByCode.get(code) : null;
+            if (ex) consumedCodes.add(code);
+            updatedNv1.push({
               ...np,
               code,
               investor,
-              tt25: ex ? ex.tt25 : 0,
-              tt26: ex ? ex.tt26 : 0,
-              tt26_dat: ex ? ex.tt26_dat : 0,
-              tt26_khac: ex ? ex.tt26_khac : 0,
+              khv25: keepExistingKhvKd && ex && !(np.khv25 > 0) ? (ex.khv25 || 0) : (np.khv25 || 0),
+              tt25: ex ? (ex.tt25 || 0) : 0,
+              tt26: ex ? (ex.tt26 || 0) : 0,
+              tt26_dat: ex ? (ex.tt26_dat || 0) : 0,
+              tt26_khac: ex ? (ex.tt26_khac || 0) : 0,
               src: ex ? (ex.src || {}) : {},
-            };
-          });
-          const pgdProjects = (chunks.projects.projects || []).filter((ep) => (ep.unit || 'nv1') !== 'nv1');
+              unit: 'nv1',
+              outsideKhv: false,
+            });
+          }
+
+          // Preserve PGD projects as-is, flagging any whose code overlaps NV1 KHV to avoid confusion
+          const pgdProjects = (chunks.projects.projects || [])
+            .filter((ep) => (ep.unit || 'nv1') !== 'nv1')
+            .map((ep) => (ep.code && seenNewCodes.has(ep.code) ? { ...ep, linkedNv1Khv: true } : ep));
+
           chunks.projects.projects = [...updatedNv1, ...pgdProjects];
           chunks.projects.khv_rows = staged.data.khv_rows || [];
           chunks.meta.investors_order = Array.from(new Set(updatedNv1.map((p) => p.investor).filter(Boolean)));
           chunks.meta.meta.nv1_project_count = updatedNv1.length;
           chunks.meta.meta.investor_count = chunks.meta.investors_order.length;
-          summaryText = `Publish KHV ${year} (${updatedNv1.length} dự án, ${chunks.meta.investors_order.length} CĐT)`;
+          const totalKhvCur = Number(updatedNv1.reduce((a, p) => a + (p.khv26 || 0), 0).toFixed(2));
+          const totalKhvKd = Number(updatedNv1.reduce((a, p) => a + (p.khv25 || 0), 0).toFixed(2));
+          summaryText = `Publish KHV ${year} (${updatedNv1.length} dự án, ${chunks.meta.investors_order.length} CĐT, tổng ${(totalKhvCur + totalKhvKd).toLocaleString('vi-VN')} Trđ)`;
+          uploadMetaExtra = {
+            projectCount: updatedNv1.length,
+            totalKhvCur,
+            totalKhvKd,
+            totalKhv: Number((totalKhvCur + totalKhvKd).toFixed(2)),
+            keepExistingKhvKd,
+            target: `fiscalDatasets/${year}_projects`,
+          };
         }
+
+        // Record where each uploaded file went for Admin transparency (Tab 5 card)
+        chunks.meta.meta.last_uploads[staged.type] = {
+          filename: staged.filename || staged.preview?.title || staged.type.toUpperCase(),
+          uploadedAt: new Date().toISOString(),
+          uploadedBy: user.email,
+          ...uploadMetaExtra,
+        };
 
         // Step C: Upsert unlimited daily KPI snapshot (overall + per-unit)
         const snap = buildSnapshotEntry(reportDate, body.note || staged.preview?.title, chunks);
