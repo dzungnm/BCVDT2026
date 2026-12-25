@@ -702,6 +702,7 @@
         <div class="card row-between">
           <div class="subtab-group">
             <button data-proc-sub="tools" class="subtab-btn active" type="button">Tiền xử lý file thô &amp; Nạp dữ liệu</button>
+            <button data-proc-sub="khv-ledger" class="subtab-btn" type="button">Khung theo dõi KHV (Sổ QĐ)</button>
             <button data-proc-sub="coa" class="subtab-btn" type="button">Bộ lọc 10 phân đoạn mã (K → T)</button>
           </div>
           <span class="text-muted" style="font-size:12px;">Luồng an toàn 2 bước: <strong>Xem trước</strong> → <strong>Ghi nhận (Publish)</strong></span>
@@ -828,6 +829,109 @@
             <strong style="font-size:12px;text-transform:uppercase;color:#475569;display:block;margin-bottom:8px;">Nhật ký xử lý</strong>
             <div id="proc-log" class="status-box" style="max-height:140px;overflow-y:auto;">
               <div>Hệ thống BCVDT v2 sẵn sàng xử lý file KHV, ĐTKB, Giấy đề nghị, Tra cứu 8.11, Tabmis, THBC và Dư tạm ứng.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtab 2: Khung theo dõi KHV (Sổ QĐ) -->
+        <div id="proc-panel-khv-ledger" class="section-stack hidden">
+          <div class="card section-stack" style="gap:12px;">
+            <div class="row-between">
+              <div>
+                <div class="row-wrap" style="gap:8px;">
+                  <strong style="font-size:15px;">Khung theo dõi Kế hoạch vốn — Sổ Quyết định (KHV <span id="khv-ledger-yr-lbl">2026</span>)</strong>
+                  <span id="khv-dirty-badge" class="dirty-pill hidden">● Có thay đổi chưa lưu</span>
+                </div>
+                <div class="text-muted" style="font-size:11.5px;margin-top:2px;">Theo dõi song song các cột QĐ giao/điều chỉnh vốn (nhập trực tiếp, hỗ trợ số âm điều chỉnh giảm) và phân tách 7 nguồn vốn <code>42, 43, 44, 45, 49, 53, 54</code>. Không phân nhóm dòng.</div>
+              </div>
+              <div class="row-wrap" style="gap:6px;">
+                <button id="btn-khv-add-qd" class="btn btn-light btn-sm" type="button">+ Thêm cột QĐ</button>
+                <button id="btn-khv-add-src" class="btn btn-sky btn-sm" type="button">+ Bổ sung nguồn cho DA</button>
+                <button id="btn-khv-add-proj" class="btn btn-indigo btn-sm" type="button">+ Thêm dự án mới</button>
+                <button id="btn-khv-merge-toggle" class="btn btn-amber btn-sm" type="button">🔗 Gợi ý ghép mã &amp; gộp</button>
+                <button id="btn-khv-export-xlsx" class="btn btn-slate btn-sm" type="button">⬇ Xuất Excel KHV (8 sheet)</button>
+                <button id="btn-khv-save-sync" class="btn btn-teal btn-sm" type="button">💾 Lưu &amp; Đồng bộ báo cáo</button>
+              </div>
+            </div>
+
+            <div class="grid grid-5">
+              <div class="card" style="padding:10px 12px;"><div class="kpi-title">Số dòng Sổ QĐ</div><div id="khv-kpi-rows" class="kpi-val-sm tabular-nums">0</div><div class="kpi-sub">Theo nguồn vốn</div></div>
+              <div class="card" style="padding:10px 12px;"><div class="kpi-title">Số cột QĐ</div><div id="khv-kpi-qds" class="kpi-val-sm tabular-nums">0</div><div class="kpi-sub">Quyết định giao/ĐC</div></div>
+              <div class="card card-teal" style="padding:10px 12px;"><div class="kpi-title text-teal">Tổng KHV năm (Trđ)</div><div id="khv-kpi-total" class="kpi-val-sm text-teal tabular-nums">0</div><div class="kpi-sub">Gồm cả PGD khớp mã</div></div>
+              <div class="card" style="padding:10px 12px;"><div class="kpi-title">KHV kéo dài giữ nguyên</div><div id="khv-kpi-kd" class="kpi-val-sm tabular-nums">0</div><div class="kpi-sub">Triệu đồng</div></div>
+              <div class="card card-amber" style="padding:10px 12px;"><div class="kpi-title text-amber">Dòng chưa có mã DA</div><div id="khv-kpi-nocode" class="kpi-val-sm text-amber tabular-nums">0</div><div class="kpi-sub">Dùng gợi ý ghép mã</div></div>
+            </div>
+
+            <div>
+              <div class="text-muted" style="font-size:11px;font-weight:700;margin-bottom:5px;text-transform:uppercase;">Tổng hợp theo 7 nguồn vốn (bấm để lọc nhanh):</div>
+              <div id="khv-src-pills" class="src-pill-bar"></div>
+            </div>
+          </div>
+
+          <!-- Collapsible Merge Suggestions Panel -->
+          <div id="khv-merge-panel" class="card-flush card-amber hidden">
+            <div class="card-head card-head-amber row-between">
+              <div>
+                <strong>🔗 Gợi ý ghép mã &amp; gộp thông tin cho dòng chưa có mã dự án</strong>
+                <span id="khv-merge-badge" class="pill pill-amber" style="margin-left:6px;">0 dòng</span>
+              </div>
+              <div class="row-wrap" style="gap:6px;">
+                <button id="btn-khv-apply-merges" class="btn btn-teal btn-sm" type="button">✓ Áp dụng ghép mã đã chọn</button>
+                <button id="btn-khv-close-merge" class="btn btn-light btn-sm" type="button">Đóng</button>
+              </div>
+            </div>
+            <div style="padding:8px 14px;background:#fffbeb;border-bottom:1px solid #fde68a;font-size:11.5px;color:#78350f;">
+              Hệ thống <strong>không tự động gộp</strong> các dòng thiếu mã. Anh/Chị kiểm tra độ khớp, chỉnh mã đích nếu cần, tích chọn các dòng muốn ghép rồi bấm <strong>Áp dụng ghép mã đã chọn</strong> → sau đó bấm <strong>💾 Lưu &amp; Đồng bộ báo cáo</strong>.
+            </div>
+            <div class="table-wrap-sm">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th class="center" style="width:40px;"><input type="checkbox" id="khv-merge-chk-all" /></th>
+                    <th>Tên dự án (dòng thiếu mã)</th>
+                    <th class="center">Nguồn</th>
+                    <th class="num">Tổng KHV</th>
+                    <th>Gợi ý khớp (mã / tên)</th>
+                    <th class="center">Độ khớp</th>
+                    <th>Mã dự án gán</th>
+                  </tr>
+                </thead>
+                <tbody id="khv-merge-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Filter bar -->
+          <div class="card row-between" style="gap:10px;padding:10px 14px;">
+            <div class="row-wrap" style="gap:8px;flex:1;">
+              <select id="khv-flt-src" class="sel inp-sm">
+                <option value="ALL">Tất cả nguồn vốn</option>
+                <option value="42">Nguồn 42 (XDCB)</option>
+                <option value="43">Nguồn 43 (Cấp trên hỗ trợ)</option>
+                <option value="44">Nguồn 44 (Tiền sử dụng đất)</option>
+                <option value="45">Nguồn 45 (Xổ số kiến thiết)</option>
+                <option value="49">Nguồn 49 (Dự phòng)</option>
+                <option value="53">Nguồn 53 (Vốn nước ngoài/ODA)</option>
+                <option value="54">Nguồn 54 (Vay lại)</option>
+              </select>
+              <select id="khv-flt-inv" class="sel inp-sm" style="max-width:260px;">
+                <option value="ALL">Tất cả Chủ đầu tư</option>
+              </select>
+              <input id="khv-flt-search" type="text" placeholder="Tìm tên dự án, mã DA, CĐT..." class="inp inp-sm" style="width:230px;" />
+              <label class="chk-lbl"><input type="checkbox" id="khv-flt-nocode" /><span>Chỉ dòng chưa có mã</span></label>
+              <label class="chk-lbl"><input type="checkbox" id="khv-flt-hidezero" /><span>Ẩn dòng Tổng = 0</span></label>
+            </div>
+            <span id="khv-filtered-info" class="text-muted" style="font-size:11.5px;white-space:nowrap;">0 / 0 dòng</span>
+          </div>
+
+          <!-- Editable KHV Ledger Table -->
+          <div class="card-flush">
+            <div class="khv-ledger-wrap">
+              <table class="data-table khv-ledger-table">
+                <thead id="khv-ledger-thead"></thead>
+                <tbody id="khv-ledger-tbody"></tbody>
+                <tfoot id="khv-ledger-tfoot"></tfoot>
+              </table>
             </div>
           </div>
         </div>
@@ -1137,6 +1241,7 @@
       <div id="admin-panel-users" class="section-stack" style="gap:10px;">
         <div class="status-box" style="font-size:11.5px;">
           • <strong>Admin</strong>: Toàn quyền quản trị, nạp/publish KHV &amp; dữ liệu, rollback, tải backup Mức 2.<br/>
+          • <strong>Tổng hợp</strong>: Xem toàn Khu vực VII và <strong>chỉ được nạp/ghi nhận các loại dữ liệu do Admin tích chọn</strong>.<br/>
           • <strong>Chuyên viên</strong>: Chỉ xem/giải trình đúng đơn vị được gán (máy chủ lọc cứng) và dùng Tab 5 xuất Excel.<br/>
           • <strong>Lãnh đạo</strong>: Xem toàn Khu vực VII, Trình chiếu Slide &amp; ghi Nhận xét kỳ; ẩn Tab 5.
         </div>
@@ -1147,11 +1252,23 @@
             <label class="field-lbl">Vai trò</label>
             <select id="rbac-new-role" class="sel inp-sm" style="width:100%;">
               <option value="specialist">Chuyên viên</option>
+              <option value="aggregator">Tổng hợp</option>
               <option value="leader">Lãnh đạo</option>
               <option value="admin">Admin</option>
             </select>
           </div>
           <div><label class="field-lbl">Đơn vị (vd: nv1,gd4)</label><input id="rbac-new-units" type="text" value="nv1" class="inp inp-sm" style="width:100%;" /></div>
+        </div>
+        <div id="rbac-new-uploads-wrap" class="status-box hidden" style="background:#f0f9ff;border-color:#bae6fd;">
+          <div style="font-size:11.5px;font-weight:700;color:#0369a1;margin-bottom:6px;">Chọn các loại dữ liệu cho phép tài khoản Tổng hợp nạp / ghi nhận:</div>
+          <div class="perm-chips">
+            <label class="perm-chip"><input type="checkbox" class="rbac-new-upload-chk" value="khv" checked />KHV</label>
+            <label class="perm-chip"><input type="checkbox" class="rbac-new-upload-chk" value="dtkb" checked />ĐTKB (9.6)</label>
+            <label class="perm-chip"><input type="checkbox" class="rbac-new-upload-chk" value="gdn" />GDN (9.5)</label>
+            <label class="perm-chip"><input type="checkbox" class="rbac-new-upload-chk" value="advances" />Dư tạm ứng</label>
+            <label class="perm-chip"><input type="checkbox" class="rbac-new-upload-chk" value="tabmis" />Tabmis</label>
+            <label class="perm-chip"><input type="checkbox" class="rbac-new-upload-chk" value="thbc" />THBC</label>
+          </div>
         </div>
         <div class="row-between">
           <button id="btn-rbac-add" class="btn btn-slate" type="button">+ Thêm người dùng vào bảng</button>
@@ -1159,7 +1276,7 @@
         </div>
         <div class="table-wrap-sm">
           <table class="data-table">
-            <thead><tr><th>Email</th><th>Họ tên</th><th>Vai trò</th><th>Đơn vị gán</th><th class="center">Hoạt động</th><th class="center">Xóa</th></tr></thead>
+            <thead><tr><th>Email</th><th>Họ tên</th><th>Vai trò</th><th>Đơn vị / Quyền nạp</th><th class="center">Hoạt động</th><th class="center">Xóa</th></tr></thead>
             <tbody id="rbac-tbody"></tbody>
           </table>
         </div>
@@ -1229,6 +1346,22 @@
             <tbody id="audit-logs-tbody"></tbody>
           </table>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= REUSABLE KHV LEDGER ENTRY MODAL ================= -->
+  <div id="khv-entry-modal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:540px;">
+      <div class="row-between" style="border-bottom:1px solid #f1f5f9;padding-bottom:8px;">
+        <strong id="khv-modal-title" style="font-size:15px;">Cập nhật Sổ QĐ KHV</strong>
+        <button id="btn-close-khv-modal" class="btn btn-light btn-sm" type="button">✕</button>
+      </div>
+      <div id="khv-modal-body" class="section-stack" style="gap:10px;"></div>
+      <datalist id="khv-inv-datalist"></datalist>
+      <div class="row-between" style="border-top:1px solid #f1f5f9;padding-top:10px;justify-content:flex-end;gap:8px;">
+        <button id="btn-khv-modal-cancel" class="btn btn-light" type="button">Hủy</button>
+        <button id="btn-khv-modal-submit" class="btn btn-teal" type="button">✓ Xác nhận thêm</button>
       </div>
     </div>
   </div>

@@ -16,6 +16,7 @@ import {
   processTHBCFile,
   processAdvancesWorkbook,
   processKHVFile,
+  rebuildProjectsFromLedger,
   fmtDateVN,
 } from './lib/processors.js';
 import { buildEncryptedOfflineHtml } from './lib/offline-builder.js';
@@ -27,9 +28,17 @@ const DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 const DEFAULT_ADMIN_EMAIL = 'dzungnguyen1703@gmail.com';
 const CHUNK_TYPES = ['meta', 'projects', 'vouchers', 'advances', 'compare'];
 const ALL_UNIT_IDS = ['nv1', 'gd1', 'gd2', 'gd4', 'gd5', 'gd6', 'gd7'];
+const ALL_UPLOAD_TYPES = ['khv', 'dtkb', 'gdn', 'advances', 'tabmis', 'thbc'];
 const MAX_BACKUPS_PER_YEAR = 5;
 const STAGE_TTL_MS = 30 * 60 * 1000;
 const MAX_STAGED_ITEMS = 15;
+
+function canUserUpload(user, type) {
+  if (!user) return false;
+  if (user.isAdmin) return true;
+  if (user.isAggregator && Array.isArray(user.allowedUploads) && user.allowedUploads.includes(type)) return true;
+  return false;
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -209,15 +218,22 @@ function normalizeUsersList(raw) {
     for (const u of raw.users) {
       const email = normEmail(u.email);
       if (!email.includes('@')) continue;
-      const role = ['admin', 'leader', 'specialist'].includes(u.role) ? u.role : 'specialist';
+      const role = ['admin', 'aggregator', 'leader', 'specialist'].includes(u.role) ? u.role : 'specialist';
       const units = Array.isArray(u.units) && u.units.length
         ? Array.from(new Set(u.units.map((x) => String(x).trim()).filter((x) => x === 'ALL' || ALL_UNIT_IDS.includes(x))))
         : (role === 'specialist' ? ['nv1'] : ['ALL']);
+      let allowedUploads = [];
+      if (role === 'admin') allowedUploads = [...ALL_UPLOAD_TYPES];
+      else if (role === 'aggregator') {
+        const rawUp = Array.isArray(u.allowedUploads) ? u.allowedUploads : ['khv', 'dtkb'];
+        allowedUploads = Array.from(new Set(rawUp.map((x) => String(x).trim().toLowerCase()).filter((x) => ALL_UPLOAD_TYPES.includes(x))));
+      }
       map.set(email, {
         email,
         name: String(u.name || email.split('@')[0]).slice(0, 120),
         role,
-        units: role === 'admin' || role === 'leader' ? ['ALL'] : (units.length ? units : ['nv1']),
+        units: role === 'admin' || role === 'leader' || role === 'aggregator' ? ['ALL'] : (units.length ? units : ['nv1']),
+        allowedUploads,
         active: u.active !== false,
       });
     }
@@ -233,6 +249,7 @@ function normalizeUsersList(raw) {
         name: isAdm ? 'Quản trị viên' : email.split('@')[0],
         role: isAdm ? 'admin' : 'specialist',
         units: isAdm ? ['ALL'] : ['nv1'],
+        allowedUploads: isAdm ? [...ALL_UPLOAD_TYPES] : [],
         active: true,
       });
     }
@@ -243,6 +260,7 @@ function normalizeUsersList(raw) {
     name: map.get(DEFAULT_ADMIN_EMAIL)?.name || 'Quản trị viên',
     role: 'admin',
     units: ['ALL'],
+    allowedUploads: [...ALL_UPLOAD_TYPES],
     active: true,
   });
   return Array.from(map.values());
@@ -305,7 +323,9 @@ async function authenticateRequest(req) {
     name: decoded.name || entry.name || email,
     role: entry.role,
     units: entry.units,
+    allowedUploads: entry.role === 'admin' ? [...ALL_UPLOAD_TYPES] : (entry.allowedUploads || []),
     isAdmin: entry.role === 'admin',
+    isAggregator: entry.role === 'aggregator',
     isLeader: entry.role === 'leader',
     isSpecialist: entry.role === 'specialist',
   };
@@ -337,7 +357,7 @@ function recomputeSourceBreakdown(projects, c301, scopeUnit = 'nv1') {
 }
 
 export function scopeDatasetForUser(merged, user) {
-  if (!user || user.isAdmin || user.isLeader || (user.units || []).includes('ALL')) {
+  if (!user || user.isAdmin || user.isLeader || user.isAggregator || (user.units || []).includes('ALL')) {
     return merged;
   }
   const allowed = new Set(user.units || []);
@@ -351,6 +371,7 @@ export function scopeDatasetForUser(merged, user) {
   const f53 = (merged.f53_summary || []).filter((v) => allowed.has(v.u || 'nv1'));
   const advances = (merged.advance_summary || []).filter((a) => allowed.has(a.unit || 'nv1'));
   const khvRows = allowNv1 ? (merged.khv_rows || []) : [];
+  const khvLedger = allowNv1 ? (merged.khv_ledger || null) : null;
 
   const filterMapByCode = (obj) => {
     const out = {};
@@ -374,6 +395,7 @@ export function scopeDatasetForUser(merged, user) {
     investors_order: investorsOrder,
     projects,
     khv_rows: khvRows,
+    khv_ledger: khvLedger,
     c301_summary: c301,
     c205a_rows: c205a,
     dc_rows: dcRows,
@@ -889,6 +911,7 @@ export function createAppServer() {
         const fiscalYear = Number(fields.fiscalYear || fields.applyYear || 2026);
 
         if (p === '/api/process/gdn') {
+          if (user.isAggregator && !canUserUpload(user, 'gdn')) return sendJson(req, res, 403, { error: 'Tài khoản Tổng hợp chưa được cấp quyền nạp file Giấy đề nghị (9.5).' });
           const list = files.files || [];
           if (!list.length) return sendJson(req, res, 400, { error: 'Chưa chọn file Giấy đề nghị.' });
           const result = processGDNFiles(list);
@@ -904,11 +927,13 @@ export function createAppServer() {
             ],
             warnings: result.rows5354Count === 0 ? ['Không phát hiện dòng nguồn 53 hoặc 54 trong file đã chọn.'] : [],
           };
-          const stageId = user.isAdmin ? stageUpload({ type: 'gdn', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '), preview, data: { f53Summary: result.f53Summary, units } }) : null;
-          return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: user.isAdmin });
+          const canPub = canUserUpload(user, 'gdn');
+          const stageId = canPub ? stageUpload({ type: 'gdn', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '), preview, data: { f53Summary: result.f53Summary, units } }) : null;
+          return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: canPub });
         }
 
         if (p === '/api/process/dtkb') {
+          if (user.isAggregator && !canUserUpload(user, 'dtkb')) return sendJson(req, res, 403, { error: 'Tài khoản Tổng hợp chưa được cấp quyền nạp file Chứng từ ĐTKB (9.6).' });
           const list = files.files || [];
           if (!list.length) return sendJson(req, res, 400, { error: 'Chưa chọn file Chứng từ ĐTKB.' });
           const result = processDTKBFiles(list);
@@ -930,7 +955,8 @@ export function createAppServer() {
               ...((crossYearC205a.length || crossYearDC.length) ? [`Có ${crossYearC205a.length + crossYearDC.length} nhóm chứng từ C205a/DC khác năm KHV ${fiscalYear} — sẽ tách vào mục rà soát để chốt logic trước khi cộng/trừ.`] : []),
             ],
           };
-          const stageId = user.isAdmin ? stageUpload({
+          const canPub = canUserUpload(user, 'dtkb');
+          const stageId = canPub ? stageUpload({
             type: 'dtkb', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '),
             preview,
             data: { c301Summary: result.c301Summary, c205aRows: result.c205aRows, dcRows: result.dcRows || [], budgetLevelStats: result.budgetLevelStats || {}, units },
@@ -940,7 +966,7 @@ export function createAppServer() {
             c301Count: result.c301Count, c302Count: result.c302Count, c205aCount: result.c205aCount, dcCount: result.dcCount,
             totalAmountMillion: result.totalAmountMillion, byUnitStats: result.byUnitStats, budgetLevelStats: result.budgetLevelStats,
             xlsxBase64: result.xlsxBase64, filename: result.filename,
-            preview, stageId, canPublish: user.isAdmin,
+            preview, stageId, canPublish: canPub,
           });
         }
 
@@ -952,6 +978,7 @@ export function createAppServer() {
         }
 
         if (p === '/api/process/tabmis') {
+          if (user.isAggregator && !canUserUpload(user, 'tabmis')) return sendJson(req, res, 403, { error: 'Tài khoản Tổng hợp chưa được cấp quyền nạp file Tabmis.' });
           const list = files.files || [];
           if (!list.length) return sendJson(req, res, 400, { error: 'Chưa chọn file Tabmis.' });
           const result = processTabmisFiles(list);
@@ -965,11 +992,13 @@ export function createAppServer() {
             ],
             warnings: ['Mỗi lần ghi nhận sẽ cập nhật lại nguồn đối chiếu Tabmis của niên độ hiện hành.'],
           };
-          const stageId = user.isAdmin ? stageUpload({ type: 'tabmis', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '), preview, data: { byProject: result.byProject } }) : null;
-          return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: user.isAdmin });
+          const canPub = canUserUpload(user, 'tabmis');
+          const stageId = canPub ? stageUpload({ type: 'tabmis', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '), preview, data: { byProject: result.byProject } }) : null;
+          return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: canPub });
         }
 
         if (p === '/api/process/thbc') {
+          if (user.isAggregator && !canUserUpload(user, 'thbc')) return sendJson(req, res, 403, { error: 'Tài khoản Tổng hợp chưa được cấp quyền nạp file THBC.' });
           const f = (files.file || files.files || [])[0];
           if (!f) return sendJson(req, res, 400, { error: 'Chưa chọn file THBC.' });
           const result = processTHBCFile(f);
@@ -983,11 +1012,13 @@ export function createAppServer() {
             ],
             warnings: result.projectCount === 0 ? ['Không phát hiện mã dự án nào trong file THBC.'] : [],
           };
-          const stageId = user.isAdmin ? stageUpload({ type: 'thbc', fiscalYear, actorEmail: user.email, filename: f.originalname, preview, data: { byProject: result.byProject } }) : null;
-          return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: user.isAdmin });
+          const canPub = canUserUpload(user, 'thbc');
+          const stageId = canPub ? stageUpload({ type: 'thbc', fiscalYear, actorEmail: user.email, filename: f.originalname, preview, data: { byProject: result.byProject } }) : null;
+          return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: canPub });
         }
 
         if (p === '/api/process/advances') {
+          if (user.isAggregator && !canUserUpload(user, 'advances')) return sendJson(req, res, 403, { error: 'Tài khoản Tổng hợp chưa được cấp quyền nạp file Dư tạm ứng.' });
           const f = (files.file || files.files || [])[0];
           if (!f) return sendJson(req, res, 400, { error: 'Chưa chọn file Excel Dư tạm ứng.' });
           const refDate = fields.refDate || `${fiscalYear}-12-24`;
@@ -1004,12 +1035,13 @@ export function createAppServer() {
             ],
             warnings: result.count === 0 ? ['Không tìm thấy nhóm tạm ứng nào còn dư trong file.'] : [],
           };
-          const stageId = user.isAdmin ? stageUpload({ type: 'advances', fiscalYear, actorEmail: user.email, filename: f.originalname, preview, data: { advanceSummary: result.advanceSummary, refDate } }) : null;
-          return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: user.isAdmin });
+          const canPub = canUserUpload(user, 'advances');
+          const stageId = canPub ? stageUpload({ type: 'advances', fiscalYear, actorEmail: user.email, filename: f.originalname, preview, data: { advanceSummary: result.advanceSummary, refDate } }) : null;
+          return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: canPub });
         }
 
         if (p === '/api/process/khv') {
-          if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được nạp file Kế hoạch vốn (KHV).' });
+          if (!canUserUpload(user, 'khv')) return sendJson(req, res, 403, { error: 'Bạn chưa được cấp quyền nạp file Kế hoạch vốn (KHV).' });
           const f = (files.file || files.files || [])[0];
           if (!f) return sendJson(req, res, 400, { error: 'Chưa chọn file Excel KHV chuẩn.' });
           const curChunks = await loadYearChunks(fiscalYear);
@@ -1059,11 +1091,14 @@ export function createAppServer() {
       }
 
       if (m === 'POST' && p === '/api/publish') {
-        if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được ghi nhận (Publish) dữ liệu lên hệ thống.' });
+        if (!user.isAdmin && !user.isAggregator) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên hoặc Tổng hợp mới được ghi nhận (Publish) dữ liệu lên hệ thống.' });
         const body = JSON.parse((await readBodyBuffer(req, 1024 * 512)).toString('utf8') || '{}');
         const stageId = String(body.stageId || '');
         const staged = stagedUploads.get(stageId);
         if (!staged) return sendJson(req, res, 404, { error: 'Bản xem trước đã hết hạn hoặc không tồn tại. Vui lòng tải lại file.' });
+        if (!canUserUpload(user, staged.type)) {
+          return sendJson(req, res, 403, { error: `Tài khoản của bạn chưa được cấp quyền ghi nhận loại dữ liệu "${staged.type.toUpperCase()}".` });
+        }
 
         // Safety guardrail: NEVER publish a KHV file whose total KHV parsed as 0
         if (staged.type === 'khv' && (staged.data?.zeroKhvBlocked || (staged.data?.summary?.totalKhvAll || 0) <= 0)) {
@@ -1199,77 +1234,126 @@ export function createAppServer() {
           const resMap = body.khvResolutions || {};
           const invChoices = resMap.investorChoice || {};
           const missingMap = resMap.missingCodeMap || {};
-          const keepExistingKhvKd = Boolean(resMap.keepExistingKhvKd);
+          const keepExistingKhvKd = resMap.keepExistingKhvKd !== undefined ? Boolean(resMap.keepExistingKhvKd) : true;
           const diffLookup = new Map((staged.data.investorDiffs || []).map((d) => [d.code, d]));
 
-          // 1-to-1 code map of existing NV1 projects (prevents double-attaching tt26!)
-          const existingByCode = new Map();
-          const consumedCodes = new Set();
-          for (const ep of chunks.projects.projects || []) {
-            if (!ep.code || (ep.unit || 'nv1') !== 'nv1') continue;
-            if (!existingByCode.has(ep.code)) existingByCode.set(ep.code, ep);
-          }
-
-          const updatedNv1 = [];
-          const seenNewCodes = new Set();
-          for (const np of staged.data.projects || []) {
-            let code = np.code;
-            if (!code && missingMap[np.row]) code = String(missingMap[np.row]).trim();
-            let investor = np.investor;
-            if (code && diffLookup.has(code) && invChoices[code] === 'keep_old') {
-              investor = diffLookup.get(code).oldInvestor;
-            }
-            if (code && seenNewCodes.has(code)) {
-              // Extra safeguard: merge duplicate resolved codes in-place
-              const target = updatedNv1.find((x) => x.code === code);
-              if (target) {
-                target.khv25 = Number((target.khv25 + (np.khv25 || 0)).toFixed(6));
-                target.khv26 = Number((target.khv26 + (np.khv26 || 0)).toFixed(6));
-                target.khv26_dat = Number((target.khv26_dat + (np.khv26_dat || 0)).toFixed(6));
-                target.khv26_khac = Number((target.khv26_khac + (np.khv26_khac || 0)).toFixed(6));
-                continue;
-              }
-            }
-            if (code) seenNewCodes.add(code);
-
-            const ex = code && !consumedCodes.has(code) ? existingByCode.get(code) : null;
-            if (ex) consumedCodes.add(code);
-            updatedNv1.push({
-              ...np,
-              code,
-              investor,
-              khv25: keepExistingKhvKd && ex && !(np.khv25 > 0) ? (ex.khv25 || 0) : (np.khv25 || 0),
-              tt25: ex ? (ex.tt25 || 0) : 0,
-              tt26: ex ? (ex.tt26 || 0) : 0,
-              tt26_dat: ex ? (ex.tt26_dat || 0) : 0,
-              tt26_khac: ex ? (ex.tt26_khac || 0) : 0,
-              src: ex ? (ex.src || {}) : {},
-              unit: 'nv1',
-              outsideKhv: false,
+          if (staged.data.khv_ledger && Array.isArray(staged.data.khv_ledger.rows) && staged.data.khv_ledger.rows.length > 0) {
+            const appliedRows = staged.data.khv_ledger.rows.map((r) => {
+              const mapped = (missingMap[r.id] || missingMap[r.row] || '').toString().trim().replace(/\.0$/, '');
+              const code = (!r.code && /^\d{5,12}$/.test(mapped)) ? mapped : (r.code || '');
+              return { ...r, code };
             });
+            const normalizedLedger = {
+              decisions: staged.data.khv_ledger.decisions || [],
+              rows: appliedRows,
+              fiscalYear: year,
+            };
+            const rb = rebuildProjectsFromLedger(normalizedLedger, chunks.projects.projects || [], {
+              keepExistingKhvKd,
+              investorChoice: invChoices,
+              missingCodeMap: missingMap,
+              diffLookup,
+            });
+            if (rb.totalKhv26 <= 0) {
+              return sendJson(req, res, 400, { error: 'Hệ thống đã chặn Ghi nhận (Publish) vì tổng KHV năm đọc được bằng 0.' });
+            }
+            chunks.projects.khv_ledger = normalizedLedger;
+            chunks.projects.projects = rb.projects;
+            chunks.projects.khv_rows = appliedRows.map((r) => ({
+              id: r.id, row: r.row || 0, sheet: 'KHV', name: r.name, code: r.code || '',
+              investor: r.investor, src_grp: r.srcCode, sub_cat: '',
+              is_land: classifySourceCode(r.srcCode) === 'dat',
+              total: Number(r.total || 0),
+              decs: (normalizedLedger.decisions || [])
+                .filter((d) => Math.abs(Number(r.amounts?.[d.id] || 0)) > 1e-9)
+                .map((d) => ({ qd: d.label, amt: Number(r.amounts[d.id]) })),
+            }));
+            chunks.meta.investors_order = rb.investorsOrder;
+            chunks.meta.meta.nv1_project_count = rb.nv1Count;
+            chunks.meta.meta.investor_count = rb.investorsOrder.length;
+            const totalKhvCur = Number(rb.totalKhv26.toFixed(2));
+            const totalKhvKd = Number(rb.totalKhvKd.toFixed(2));
+            summaryText = `Publish KHV ${year} (${rb.nv1Count} DA NV1 + ${rb.pgdLinkedCount} DA PGD, ${normalizedLedger.rows.length} dòng Sổ QĐ, ${normalizedLedger.decisions.length} QĐ, tổng ${(totalKhvCur + totalKhvKd).toLocaleString('vi-VN')} Trđ)`;
+            uploadMetaExtra = {
+              projectCount: rb.nv1Count,
+              pgdLinkedCount: rb.pgdLinkedCount,
+              ledgerRowCount: normalizedLedger.rows.length,
+              decisionCount: normalizedLedger.decisions.length,
+              totalKhvCur,
+              totalKhvKd,
+              totalKhv: Number((totalKhvCur + totalKhvKd).toFixed(2)),
+              bySourceTotals: rb.bySourceTotals,
+              keepExistingKhvKd,
+              target: `fiscalDatasets/${year}_projects`,
+            };
+          } else {
+            // Fallback legacy KHV format (without explicit Nguồn vốn column)
+            const existingByCode = new Map();
+            const consumedCodes = new Set();
+            for (const ep of chunks.projects.projects || []) {
+              if (!ep.code || (ep.unit || 'nv1') !== 'nv1') continue;
+              if (!existingByCode.has(ep.code)) existingByCode.set(ep.code, ep);
+            }
+
+            const updatedNv1 = [];
+            const seenNewCodes = new Set();
+            for (const np of staged.data.projects || []) {
+              let code = np.code;
+              if (!code && missingMap[np.row]) code = String(missingMap[np.row]).trim();
+              let investor = np.investor;
+              if (code && diffLookup.has(code) && invChoices[code] === 'keep_old') {
+                investor = diffLookup.get(code).oldInvestor;
+              }
+              if (code && seenNewCodes.has(code)) {
+                const target = updatedNv1.find((x) => x.code === code);
+                if (target) {
+                  target.khv25 = Number((target.khv25 + (np.khv25 || 0)).toFixed(6));
+                  target.khv26 = Number((target.khv26 + (np.khv26 || 0)).toFixed(6));
+                  target.khv26_dat = Number((target.khv26_dat + (np.khv26_dat || 0)).toFixed(6));
+                  target.khv26_khac = Number((target.khv26_khac + (np.khv26_khac || 0)).toFixed(6));
+                  continue;
+                }
+              }
+              if (code) seenNewCodes.add(code);
+
+              const ex = code && !consumedCodes.has(code) ? existingByCode.get(code) : null;
+              if (ex) consumedCodes.add(code);
+              updatedNv1.push({
+                ...np,
+                code,
+                investor,
+                khv25: keepExistingKhvKd && ex && !(np.khv25 > 0) ? (ex.khv25 || 0) : (np.khv25 || 0),
+                tt25: ex ? (ex.tt25 || 0) : 0,
+                tt26: ex ? (ex.tt26 || 0) : 0,
+                tt26_dat: ex ? (ex.tt26_dat || 0) : 0,
+                tt26_khac: ex ? (ex.tt26_khac || 0) : 0,
+                src: ex ? (ex.src || {}) : {},
+                unit: 'nv1',
+                outsideKhv: false,
+              });
+            }
+
+            const pgdProjects = (chunks.projects.projects || [])
+              .filter((ep) => (ep.unit || 'nv1') !== 'nv1')
+              .map((ep) => (ep.code && seenNewCodes.has(ep.code) ? { ...ep, linkedNv1Khv: true } : ep));
+
+            chunks.projects.projects = [...updatedNv1, ...pgdProjects];
+            chunks.projects.khv_rows = staged.data.khv_rows || [];
+            chunks.meta.investors_order = Array.from(new Set(updatedNv1.map((p) => p.investor).filter(Boolean)));
+            chunks.meta.meta.nv1_project_count = updatedNv1.length;
+            chunks.meta.meta.investor_count = chunks.meta.investors_order.length;
+            const totalKhvCur = Number(updatedNv1.reduce((a, p) => a + (p.khv26 || 0), 0).toFixed(2));
+            const totalKhvKd = Number(updatedNv1.reduce((a, p) => a + (p.khv25 || 0), 0).toFixed(2));
+            summaryText = `Publish KHV ${year} (${updatedNv1.length} dự án, ${chunks.meta.investors_order.length} CĐT, tổng ${(totalKhvCur + totalKhvKd).toLocaleString('vi-VN')} Trđ)`;
+            uploadMetaExtra = {
+              projectCount: updatedNv1.length,
+              totalKhvCur,
+              totalKhvKd,
+              totalKhv: Number((totalKhvCur + totalKhvKd).toFixed(2)),
+              keepExistingKhvKd,
+              target: `fiscalDatasets/${year}_projects`,
+            };
           }
-
-          // Preserve PGD projects as-is, flagging any whose code overlaps NV1 KHV to avoid confusion
-          const pgdProjects = (chunks.projects.projects || [])
-            .filter((ep) => (ep.unit || 'nv1') !== 'nv1')
-            .map((ep) => (ep.code && seenNewCodes.has(ep.code) ? { ...ep, linkedNv1Khv: true } : ep));
-
-          chunks.projects.projects = [...updatedNv1, ...pgdProjects];
-          chunks.projects.khv_rows = staged.data.khv_rows || [];
-          chunks.meta.investors_order = Array.from(new Set(updatedNv1.map((p) => p.investor).filter(Boolean)));
-          chunks.meta.meta.nv1_project_count = updatedNv1.length;
-          chunks.meta.meta.investor_count = chunks.meta.investors_order.length;
-          const totalKhvCur = Number(updatedNv1.reduce((a, p) => a + (p.khv26 || 0), 0).toFixed(2));
-          const totalKhvKd = Number(updatedNv1.reduce((a, p) => a + (p.khv25 || 0), 0).toFixed(2));
-          summaryText = `Publish KHV ${year} (${updatedNv1.length} dự án, ${chunks.meta.investors_order.length} CĐT, tổng ${(totalKhvCur + totalKhvKd).toLocaleString('vi-VN')} Trđ)`;
-          uploadMetaExtra = {
-            projectCount: updatedNv1.length,
-            totalKhvCur,
-            totalKhvKd,
-            totalKhv: Number((totalKhvCur + totalKhvKd).toFixed(2)),
-            keepExistingKhvKd,
-            target: `fiscalDatasets/${year}_projects`,
-          };
         }
 
         // Record where each uploaded file went for Admin transparency (Tab 5 card)
@@ -1294,6 +1378,133 @@ export function createAppServer() {
           target: staged.type, summary: `${summaryText} (backup: ${backupId || 'none'})`,
         });
         return sendJson(req, res, 200, { ok: true, fiscalYear: year, backupId, summary: summaryText });
+      }
+
+      // ---- Inline KHV Ledger Save & Report Sync ----
+      const ledgerMatch = p.match(/^\/api\/khv-ledger\/(\d{4})$/);
+      if (m === 'PUT' && ledgerMatch) {
+        if (!canUserUpload(user, 'khv')) {
+          return sendJson(req, res, 403, { error: 'Tài khoản của bạn chưa được cấp quyền cập nhật Khung theo dõi KHV (Sổ QĐ).' });
+        }
+        const year = Number(ledgerMatch[1]);
+        const body = JSON.parse((await readBodyBuffer(req, 5 * 1024 * 1024)).toString('utf8') || '{}');
+        const rawLedger = body.khvLedger;
+        if (!rawLedger || !Array.isArray(rawLedger.decisions) || !Array.isArray(rawLedger.rows)) {
+          return sendJson(req, res, 400, { error: 'Dữ liệu Sổ QĐ KHV không hợp lệ.' });
+        }
+        const chunks = await loadYearChunks(year);
+        if (!chunks) return sendJson(req, res, 404, { error: `Chưa khởi tạo niên độ ${year}.` });
+
+        const decisions = rawLedger.decisions
+          .map((d, idx) => ({
+            id: String(d.id || `qd_${idx}`).trim().slice(0, 40),
+            label: String(d.label || `QĐ ${idx + 1}`).trim().slice(0, 120),
+            isCtmtqg: Boolean(d.isCtmtqg || /ctmtqg/i.test(String(d.label || ''))),
+          }))
+          .filter((d) => d.id && d.label);
+
+        const decIds = decisions.map((d) => d.id);
+        const rows = rawLedger.rows.map((r, idx) => {
+          const amounts = {};
+          let total = 0;
+          for (const did of decIds) {
+            const v = Number(r.amounts?.[did] || 0);
+            if (Number.isFinite(v) && Math.abs(v) > 1e-9) {
+              const rounded = Number(v.toFixed(6));
+              amounts[did] = rounded;
+              total += rounded;
+            }
+          }
+          const rawCode = String(r.code || '').trim().replace(/\.0$/, '');
+          const code = /^\d{5,12}$/.test(rawCode) ? rawCode : '';
+          const srcCode = String(r.srcCode || '').trim().replace(/\.0$/, '').replace(/^0+/, '') || '44';
+          return {
+            id: String(r.id || `r_${idx + 1}`).slice(0, 60),
+            row: Number(r.row || idx + 1),
+            stt: String(r.stt || idx + 1).slice(0, 20),
+            name: String(r.name || '').trim().slice(0, 400),
+            code,
+            investor: String(r.investor || 'Chưa xác định CĐT').trim().slice(0, 250),
+            srcCode,
+            amounts,
+            total: Number(total.toFixed(6)),
+          };
+        }).filter((r) => r.name || r.code || Math.abs(r.total) > 1e-9);
+
+        const normalizedLedger = { decisions, rows, fiscalYear: year };
+        const keepExistingKhvKd = body.keepExistingKhvKd !== undefined ? Boolean(body.keepExistingKhvKd) : true;
+        const rb = rebuildProjectsFromLedger(normalizedLedger, chunks.projects.projects || [], { keepExistingKhvKd });
+        if (rb.totalKhv26 <= 0) {
+          return sendJson(req, res, 400, { error: 'Hệ thống đã chặn lưu vì tổng KHV năm bằng 0.' });
+        }
+
+        const backupId = await createYearBackup(year, user.email, `Trước lưu & đồng bộ Sổ QĐ KHV (${body.note || 'Chỉnh sửa trực tiếp'})`);
+        const reportDate = String(body.reportDate || chunks.meta.meta.report_date || fmtDateVN(new Date())).slice(0, 32);
+        chunks.meta.meta.report_date = reportDate;
+        if (!chunks.meta.meta.last_uploads) chunks.meta.meta.last_uploads = {};
+
+        chunks.projects.khv_ledger = normalizedLedger;
+        chunks.projects.projects = rb.projects;
+        chunks.projects.khv_rows = rows.map((r) => ({
+          id: r.id, row: r.row, sheet: 'KHV', name: r.name, code: r.code,
+          investor: r.investor, src_grp: r.srcCode, sub_cat: '',
+          is_land: classifySourceCode(r.srcCode) === 'dat',
+          total: r.total,
+          decs: decisions
+            .filter((d) => Math.abs(Number(r.amounts[d.id] || 0)) > 1e-9)
+            .map((d) => ({ qd: d.label, amt: Number(r.amounts[d.id]) })),
+        }));
+        chunks.meta.investors_order = rb.investorsOrder;
+        chunks.meta.meta.nv1_project_count = rb.nv1Count;
+        chunks.meta.meta.investor_count = rb.investorsOrder.length;
+
+        const totalKhvCur = Number(rb.totalKhv26.toFixed(2));
+        const totalKhvKd = Number(rb.totalKhvKd.toFixed(2));
+        const prevFilename = chunks.meta.meta.last_uploads.khv?.filename || 'Sổ QĐ KHV trực tuyến';
+        chunks.meta.meta.last_uploads.khv = {
+          filename: body.note ? `${prevFilename} (${String(body.note).slice(0, 40)})` : prevFilename,
+          uploadedAt: new Date().toISOString(),
+          uploadedBy: user.email,
+          projectCount: rb.nv1Count,
+          pgdLinkedCount: rb.pgdLinkedCount,
+          ledgerRowCount: rows.length,
+          decisionCount: decisions.length,
+          totalKhvCur,
+          totalKhvKd,
+          totalKhv: Number((totalKhvCur + totalKhvKd).toFixed(2)),
+          bySourceTotals: rb.bySourceTotals,
+          keepExistingKhvKd,
+          target: `fiscalDatasets/${year}_projects`,
+        };
+
+        const summary = `Lưu & đồng bộ Sổ QĐ KHV ${year} (${rows.length} dòng, ${decisions.length} QĐ, KHV năm ${totalKhvCur.toLocaleString('vi-VN')} Trđ, kéo dài ${totalKhvKd.toLocaleString('vi-VN')} Trđ)`;
+        const snap = buildSnapshotEntry(reportDate, body.note || 'Đồng bộ Sổ QĐ KHV', chunks);
+        if (!Array.isArray(chunks.meta.snapshots)) chunks.meta.snapshots = [];
+        const exIdx = chunks.meta.snapshots.findIndex((s) => s.date === reportDate);
+        if (exIdx >= 0) chunks.meta.snapshots[exIdx] = snap;
+        else chunks.meta.snapshots.push(snap);
+
+        await saveYearChunks(year, chunks, user.email);
+        await logAudit({
+          action: 'UPDATE_KHV_LEDGER', actorEmail: user.email, actorRole: user.role, fiscalYear: year,
+          target: `fiscalDatasets/${year}_projects`,
+          summary: `${summary} (backup: ${backupId || 'none'})`,
+        });
+
+        return sendJson(req, res, 200, {
+          ok: true,
+          fiscalYear: year,
+          backupId,
+          summary,
+          totalKhv26: rb.totalKhv26,
+          nv1Khv26: rb.nv1Khv26,
+          totalKhvKd: rb.totalKhvKd,
+          projectCount: rb.nv1Count,
+          pgdLinkedCount: rb.pgdLinkedCount,
+          ledgerRowCount: rows.length,
+          decisionCount: decisions.length,
+          bySourceTotals: rb.bySourceTotals,
+        });
       }
 
       return sendJson(req, res, 404, { error: 'Endpoint không tồn tại.' });
