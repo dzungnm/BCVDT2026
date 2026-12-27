@@ -12,7 +12,7 @@ import { exportNativeXlsx } from './xlsx-client.js';
 const OFFLINE = typeof window !== 'undefined' ? (window.__BCVDT_OFFLINE_ADAPTER__ || null) : null;
 const UNIT_LABELS = { 1: 'Đồng', 1000: 'Nghìn đồng', 1000000: 'Triệu đồng', 1000000000: 'Tỷ đồng' };
 const TREASURY_UNIT_NAMES = {
-  nv1: 'KV VII - NV1', gd1: 'PGD số 1', gd2: 'PGD số 2',
+  nv1: 'KV VII - NV1', gd1: 'PGD số 1', gd2: 'PGD số 2', gd3: 'PGD số 3',
   gd4: 'PGD số 4', gd5: 'PGD số 5', gd6: 'PGD số 6', gd7: 'PGD số 7',
 };
 const SOURCE_META = [
@@ -75,7 +75,7 @@ const state = {
   baseUnitFactor: 1000000,
   outputUnit: 1000000,
   reportDate: '24/12/2026',
-  advRefDate: '2026-12-24',
+  advRefDate: '2026-12-07',
   meta: {},
   auditStats: {},
   segNames: [],
@@ -87,6 +87,7 @@ const state = {
   khvDirty: false,
   khvModalMode: null,
   c301: [],
+  c302: [],
   c205a: [],
   dcRows: [],
   crossYearVouchers: [],
@@ -94,7 +95,15 @@ const state = {
   lastUploads: {},
   sourceBreakdown: {},
   advanceSummary: [],
+  advanceBaseline: null,
+  advanceGroups: [],
+  advancePending: { missingHmTm: [], unmatchedYear: [], dcPending: [] },
+  advanceInvestorOverrides: {},
   cmpSources: { tabmis: {}, thbc: {} },
+  tabmisUnitProject: {},
+  tabmisKbnn: {},
+  tabmisOda: {},
+  tabmisMeta: null,
   compareNotes: {},
   expandedCompare: new Set(),
   periodNotes: {},
@@ -181,15 +190,35 @@ function tinhSoThang(d1, d2) {
   if (d2.getDate() < d1.getDate()) m -= 1;
   return Math.max(0, m);
 }
+function fmtExactVnd(vnd) {
+  return `${Math.round(Number(vnd) || 0).toLocaleString('vi-VN')} đ`;
+}
+function classifyVarianceLocal(dVnd, tVnd, ckcVnd = 0, savedCat = '') {
+  const d = Math.round(Number(dVnd) || 0);
+  const t = Math.round(Number(tVnd) || 0);
+  const c = Math.round(Number(ckcVnd) || 0);
+  const diffVnd = d - t;
+  const abs = Math.abs(diffVnd);
+  if (abs === 0) return { diffVnd: 0, status: 'EXACT', label: 'Khớp 0 đ', suggestedCategory: '' };
+  if (abs <= 1000) return { diffVnd, status: 'ROUNDING', label: 'Lệch nhỏ ≤1.000đ', suggestedCategory: savedCat || '' };
+  const cat = ['A', 'B', 'C', 'D'].includes(String(savedCat || '').toUpperCase()) ? String(savedCat).toUpperCase() : '';
+  let sug = cat;
+  if (!sug && c > 0 && Math.abs(abs - c) <= 1000) sug = 'A';
+  if (cat) return { diffVnd, status: 'EXPLAINED', label: `Đã GT (${cat})`, suggestedCategory: cat };
+  return { diffVnd, status: 'UNEXPLAINED', label: sug === 'A' ? 'Gợi ý A (CKC)' : 'Chưa GT', suggestedCategory: sug || 'E' };
+}
 function recomputeAdvanceRow(row, refDate, fiscalYear) {
-  if (!Array.isArray(row.lots) || !row.lots.length) return row;
-  const isCur = String(row.namKHV || '').trim() === String(fiscalYear);
+  if (!Array.isArray(row.lots) || !row.lots.length) return { ...row, du: Math.round(Number(row.du) || 0), u3: Math.round(Number(row.u3) || 0), m36c: Math.round(Number(row.m36c) || 0), m36p: Math.round(Number(row.m36p) || 0), m69c: Math.round(Number(row.m69c) || 0), m69p: Math.round(Number(row.m69p) || 0), o9c: Math.round(Number(row.o9c) || 0), o9p: Math.round(Number(row.o9p) || 0) };
   let du = 0, u3 = 0, m36c = 0, m36p = 0, m69c = 0, m69p = 0, o9c = 0, o9p = 0;
   let oldest = null, maxM = 0;
   for (const lot of row.lots) {
-    const dt = parseIsoOrVnDate(lot[0]);
-    const rem = Number(lot[1]) || 0;
-    if (rem <= 0.01) continue;
+    const isArr = Array.isArray(lot);
+    const dtStr = isArr ? lot[0] : lot.date;
+    const rem = Math.round(Number(isArr ? lot[1] : lot.amt) || 0);
+    const lotYr = String((isArr ? lot[2] : lot.namKHV) || row.namKHV || '').trim();
+    const isCur = lotYr === String(fiscalYear);
+    if (rem === 0) continue;
+    const dt = parseIsoOrVnDate(dtStr);
     du += rem;
     if (dt && (!oldest || dt < oldest)) oldest = dt;
     const mo = dt ? tinhSoThang(dt, refDate) : 0;
@@ -201,7 +230,7 @@ function recomputeAdvanceRow(row, refDate, fiscalYear) {
   }
   return {
     ...row,
-    ngayBD: oldest ? fmtDateVN(oldest) : row.ngayBD,
+    ngayBD: oldest ? fmtDateVN(oldest) : (row.ngayBD || ''),
     du: Math.round(du), u3: Math.round(u3),
     m36c: Math.round(m36c), m36p: Math.round(m36p),
     m69c: Math.round(m69c), m69p: Math.round(m69p),
@@ -331,12 +360,16 @@ function getScopedC301() {
   if (state.activeUnit === 'ALL') return state.c301;
   return state.c301.filter((v) => (v.u || 'nv1') === state.activeUnit);
 }
-function getScopedAdvancesLive() {
+function getScopedAdvancesLive(includeZero = false) {
+  const sourceArr = (Array.isArray(state.advanceGroups) && state.advanceGroups.length)
+    ? state.advanceGroups
+    : state.advanceSummary;
   const base = state.activeUnit === 'ALL'
-    ? state.advanceSummary
-    : state.advanceSummary.filter((a) => (a.unit || 'nv1') === state.activeUnit);
-  const refDate = parseIsoOrVnDate(state.advRefDate) || parseIsoOrVnDate(state.meta.advance_ref_date) || new Date(state.activeYear, 11, 24);
-  return base.map((r) => recomputeAdvanceRow(r, refDate, state.activeYear));
+    ? sourceArr
+    : sourceArr.filter((a) => (a.unit || 'nv1') === state.activeUnit);
+  const refDate = parseIsoOrVnDate(state.advRefDate) || parseIsoOrVnDate(state.meta.advance_ref_date) || new Date(state.activeYear, 11, 7);
+  const computed = base.map((r) => recomputeAdvanceRow(r, refDate, state.activeYear));
+  return includeZero ? computed : computed.filter((r) => r.du !== 0);
 }
 function getCtmtqgMap() {
   const m = {};
@@ -409,7 +442,7 @@ function computeUnitComparison() {
     byU[u].khv += (p.khv25 || 0) + (p.khv26 || 0);
     byU[u].tt += (p.tt25 || 0) + (p.tt26 || 0) + adj;
   }
-  const order = ['nv1', 'gd1', 'gd2', 'gd4', 'gd5', 'gd6', 'gd7'];
+  const order = ['nv1', 'gd1', 'gd2', 'gd3', 'gd4', 'gd5', 'gd6', 'gd7'];
   return order.filter((u) => byU[u]).map((u) => byU[u]);
 }
 
@@ -426,8 +459,14 @@ function applyRoleUI() {
 
   document.getElementById('btn-admin-modal').classList.toggle('hidden', !u.isAdmin || Boolean(OFFLINE));
   document.getElementById('nav-tab-process').classList.toggle('hidden', u.isLeader);
+  const recNav = document.getElementById('nav-tab-reconcile');
+  if (recNav) recNav.classList.toggle('hidden', u.isLeader);
   const demoNav = document.getElementById('nav-tab-demo');
   if (demoNav) demoNav.classList.toggle('hidden', !u.isAdmin);
+  document.getElementById('tabmis-admin-banner')?.classList.toggle('hidden', !u.isAdmin);
+  document.getElementById('tabmis-oda-card')?.classList.toggle('hidden', !u.isAdmin);
+  document.getElementById('tabmis-adv-cross-card')?.classList.toggle('hidden', !u.isAdmin);
+  document.querySelectorAll('.tabmis-admin-col').forEach((el) => el.classList.toggle('hidden', !u.isAdmin));
   document.getElementById('proc-khv-card').classList.toggle('hidden', !canUpload('khv') || Boolean(OFFLINE));
   document.getElementById('proc-specialist-banner').classList.toggle('hidden', !u.isSpecialist);
   document.querySelectorAll('.admin-only-btn').forEach((b) => b.classList.toggle('hidden', (!u.isAdmin && !u.isAggregator) || Boolean(OFFLINE)));
@@ -1079,8 +1118,10 @@ function getFilteredAdvances() {
   const fNdkt = normKey(document.getElementById('adv-flt-ndkt').value);
   const q = normKey(document.getElementById('adv-search').value);
   const only9251 = document.getElementById('adv-only-9251').checked;
+  const showZero = Boolean(document.getElementById('adv-show-zero')?.checked);
 
-  return getScopedAdvancesLive().filter((r) => {
+  return getScopedAdvancesLive(showZero).filter((r) => {
+    if (!showZero && r.du === 0) return false;
     if (only9251 && !r.is9251) return false;
     if (bucket === 'U3' && r.u3 <= 0) return false;
     if (bucket === 'M36' && (r.m36c + r.m36p) <= 0) return false;
@@ -1092,9 +1133,36 @@ function getFilteredAdvances() {
       else if (!normKey(r.hmTm).includes(fHm)) return false;
     }
     if (fNdkt && !normKey(r.maNDKT).includes(fNdkt)) return false;
-    if (q && !normKey(`${r.maDA} ${r.tenDA} ${r.investor || ''} ${r.hmTm} ${r.namKHV} ${r.maNDKT} ${r.ngayBD}`).includes(q)) return false;
+    if (q && !normKey(`${r.maDA} ${r.tenDA} ${r.investor || ''} ${r.hmTm} ${r.namKHV || ''} ${r.maNDKT} ${r.ngayBD}`).includes(q)) return false;
     return true;
   });
+}
+
+function getPurgeCandidatesLocal() {
+  const groups = state.advanceGroups || [];
+  const today = new Date();
+  const byProj = new Map();
+  for (const g of groups) {
+    const code = String(g.maDA || '').trim();
+    if (!code) continue;
+    const du = Math.round(Number(g.du) || 0);
+    if (!byProj.has(code)) {
+      byProj.set(code, { maDA: code, tenDA: g.tenDA || '', totalDu: 0, groupCount: 0, maxSettledAt: '', allHaveSettled: true });
+    }
+    const p = byProj.get(code);
+    p.groupCount++;
+    p.totalDu += du;
+    if (du !== 0 || !g.settledAt) p.allHaveSettled = false;
+    else if (g.settledAt > p.maxSettledAt) p.maxSettledAt = g.settledAt;
+  }
+  const out = [];
+  for (const p of byProj.values()) {
+    if (p.totalDu !== 0 || !p.allHaveSettled || !p.maxSettledAt) continue;
+    const sd = parseIsoOrVnDate(p.maxSettledAt);
+    const daysZero = sd ? Math.floor((today.getTime() - sd.getTime()) / 86400000) : 0;
+    if (daysZero >= 365) out.push({ ...p, daysZero });
+  }
+  return out.sort((a, b) => b.daysZero - a.daysZero);
 }
 
 function summarizeAdvancesForCharts(rows) {
@@ -1115,19 +1183,73 @@ function summarizeAdvancesForCharts(rows) {
   return { s, topO9 };
 }
 
+function renderAdvancePendingQueue() {
+  const card = document.getElementById('adv-pending-card');
+  const body = document.getElementById('adv-pending-body');
+  const badge = document.getElementById('adv-pending-badge');
+  if (!card || !body || !badge) return;
+  const canEdit = canUpload('advances') && !OFFLINE;
+  const pend = state.advancePending || { missingHmTm: [], unmatchedYear: [], dcPending: [] };
+  const total = (pend.missingHmTm?.length || 0) + (pend.unmatchedYear?.length || 0) + (pend.dcPending?.length || 0);
+  card.classList.toggle('hidden', !canEdit || total === 0);
+  if (!canEdit || total === 0) return;
+  badge.textContent = `${total} mục`;
+  let html = '';
+  if (pend.missingHmTm?.length) {
+    html += `<div style="font-weight:700;margin-bottom:4px;color:#312e81;">Thiếu mã HM-TM (Cột I) — ${pend.missingHmTm.length} chứng từ</div>
+      <div class="table-wrap-sm" style="margin-bottom:10px;"><table class="data-table"><thead><tr><th>Loại</th><th>Ngày CT</th><th>Số CT</th><th>Mã DA</th><th>NDKT</th><th>Năm</th><th class="num">Số tiền (đ)</th><th>Bổ sung HM-TM</th><th class="center">Bỏ qua</th></tr></thead><tbody>
+      ${pend.missingHmTm.map((m) => {
+        const opts = (m.suggestions || []).map((sg) => `<option value="${escapeHtml(sg.hmTm)}">${escapeHtml(sg.hmTm)} (${sg.maNDKT}${sg.exactNdkt ? ' ★' : ''})</option>`).join('');
+        return `<tr><td>${escapeHtml(m.sheet)}</td><td class="mono">${escapeHtml(m.ngayCT)}</td><td class="mono">${escapeHtml(m.soCT)}</td><td class="mono">${escapeHtml(m.maDA)}</td><td class="center">${escapeHtml(m.maNDKT)}</td><td class="center">${escapeHtml(m.namKHV)}</td><td class="num">${fmtExactVnd(m.amtVnd)}</td><td><input type="text" class="inp inp-sm adv-res-hm" list="hm-dl-${escapeHtml(m.id.replace(/[^a-z0-9]/gi, '_'))}" data-id="${escapeHtml(m.id)}" value="${escapeHtml(m.suggestions?.[0]?.hmTm || '')}" placeholder="Nhập/chọn HM-TM..." style="width:170px;" /><datalist id="hm-dl-${escapeHtml(m.id.replace(/[^a-z0-9]/gi, '_'))}">${opts}</datalist></td><td class="center"><input type="checkbox" class="adv-res-dismiss" data-id="${escapeHtml(m.id)}" /></td></tr>`;
+      }).join('')}</tbody></table></div>`;
+  }
+  if (pend.unmatchedYear?.length) {
+    html += `<div style="font-weight:700;margin-bottom:4px;color:#b45309;">Lệch / thiếu dư cùng Năm KHV — ${pend.unmatchedYear.length} chứng từ</div>
+      <div class="table-wrap-sm" style="margin-bottom:10px;"><table class="data-table"><thead><tr><th>Loại</th><th>Ngày CT</th><th>HM-TM</th><th>NDKT</th><th>Năm CT</th><th class="num">Số tiền (đ)</th><th>Chọn Năm KHV cần trừ</th><th class="center">Bỏ qua</th></tr></thead><tbody>
+      ${pend.unmatchedYear.map((m) => `<tr><td>${escapeHtml(m.sheet)}</td><td class="mono">${escapeHtml(m.ngayCT)}</td><td class="mono">${escapeHtml(m.hmTm)}</td><td class="center">${escapeHtml(m.maNDKT)}</td><td class="center">${escapeHtml(m.namKHV)}</td><td class="num">${fmtExactVnd(m.amtVnd)}</td><td><select class="sel inp-sm adv-res-year" data-id="${escapeHtml(m.id)}"><option value="">— Giữ chờ —</option>${(m.availableYears || []).map((y) => `<option value="${escapeHtml(y)}">Trừ vào năm ${escapeHtml(y)}</option>`).join('')}</select></td><td class="center"><input type="checkbox" class="adv-res-dismiss" data-id="${escapeHtml(m.id)}" /></td></tr>`).join('')}</tbody></table></div>`;
+  }
+  if (pend.dcPending?.length) {
+    html += `<div style="font-weight:700;margin-bottom:4px;color:#0369a1;">Chứng từ Điều chỉnh (DC) liên quan tạm ứng — ${pend.dcPending.length} chứng từ</div>
+      <div class="table-wrap-sm"><table class="data-table"><thead><tr><th>Ngày CT</th><th>Số CT</th><th>HM-TM</th><th>NDKT</th><th>Loại</th><th class="num">Số tiền gốc (đ)</th><th>Xử lý</th></tr></thead><tbody>
+      ${pend.dcPending.map((m) => `<tr><td class="mono">${escapeHtml(m.ngayCT)}</td><td class="mono">${escapeHtml(m.soCT)}</td><td class="mono">${escapeHtml(m.hmTm)}</td><td class="center">${escapeHtml(m.maNDKT)}</td><td>${escapeHtml(m.loai)}</td><td class="num">${fmtExactVnd(m.amtVnd)}</td><td><select class="sel inp-sm adv-res-dc" data-id="${escapeHtml(m.id)}"><option value="">— Giữ chờ —</option><option value="signed">Giữ đúng dấu (${m.amtVnd >= 0 ? '+' : '−'})</option><option value="increase">Tăng dư TU (+)</option><option value="reduce">Giảm dư TU (−)</option><option value="skip">Bỏ qua</option></select></td></tr>`).join('')}</tbody></table></div>`;
+  }
+  body.innerHTML = html;
+}
+
 function renderAdvances() {
   const rows = getFilteredAdvances();
-  const { s, topO9 } = summarizeAdvancesForCharts(rows);
+  const openOnlyRows = rows.filter((r) => r.du !== 0);
+  const { s, topO9 } = summarizeAdvancesForCharts(openOnlyRows);
   const yr = state.activeYear;
   const uLbl = UNIT_LABELS[state.outputUnit];
+  const showSource = Boolean(document.getElementById('adv-show-source')?.checked);
+  const canEditInv = canUpload('advances') && !OFFLINE;
 
-  const baseRef = state.meta.advance_ref_date || `${yr}-12-24`;
+  document.querySelectorAll('.adv-src-col').forEach((el) => el.classList.toggle('hidden', !showSource));
+
+  const baseRef = state.advanceBaseline?.refDate || state.meta.advance_ref_date || `${yr}-12-07`;
   document.getElementById('adv-ref-status').textContent = state.advRefDate === baseRef
     ? `Mốc gốc (${fmtDateVN(parseIsoOrVnDate(baseRef))})`
     : `Đã tính lại theo mốc ${fmtDateVN(parseIsoOrVnDate(state.advRefDate))}`;
 
+  const basePill = document.getElementById('adv-baseline-pill');
+  if (basePill) {
+    basePill.textContent = state.advanceBaseline
+      ? `v6: ${fmtExactVnd(state.advanceBaseline.totalOpenVnd)} (${state.advanceBaseline.openGroupCount} còn dư / ${state.advanceBaseline.zeroGroupCount || 0} = 0 · cắt CT > ${state.advanceBaseline.maxVoucherDate})`
+      : 'Chưa có mốc gốc v6';
+  }
+
+  const purgeBtn = document.getElementById('btn-adv-purge-open');
+  const purgeCands = getPurgeCandidatesLocal();
+  if (purgeBtn) {
+    purgeBtn.classList.toggle('hidden', !state.user?.isAdmin || Boolean(OFFLINE) || purgeCands.length === 0);
+    if (purgeCands.length) purgeBtn.textContent = `🧹 Dọn ${purgeCands.length} DA = 0 (≥ 1 năm)`;
+  }
+
+  renderAdvancePendingQueue();
+
   document.getElementById('adv-kpi-all').textContent = fmtVnd(s.du);
-  document.getElementById('adv-kpi-count').textContent = `${rows.length.toLocaleString('vi-VN')} nhóm còn dư · ${s.cnt9251} mục NDKT 9251`;
+  document.getElementById('adv-kpi-count').textContent = `${openOnlyRows.length.toLocaleString('vi-VN')} nhóm còn dư · ${s.cnt9251} mục NDKT 9251`;
   document.getElementById('adv-kpi-u3').textContent = fmtVnd(s.u3);
   document.getElementById('adv-kpi-36').textContent = fmtVnd(s.m36c + s.m36p);
   document.getElementById('adv-kpi-36-sub').textContent = `${yr}: ${fmtVnd(s.m36c)} · Trước: ${fmtVnd(s.m36p)}`;
@@ -1152,16 +1274,34 @@ function renderAdvances() {
     '#be123c'
   );
 
-  document.getElementById('adv-tbody').innerHTML = rows.slice(0, 300).map((r) => `
-    <tr>
-      <td class="mono">${escapeHtml(r.maDA)}</td>
-      <td style="font-weight:600;max-width:220px;">${escapeHtml(r.tenDA)}</td>
-      <td style="font-size:11px;max-width:170px;">${escapeHtml(shortInvName(r.investor || 'Chưa xác định CĐT'))}</td>
-      <td style="font-size:11px;">${r.hmTm ? escapeHtml(r.hmTm) : '<span class="text-amber" style="font-style:italic;">(Trống)</span>'}</td>
-      <td class="center tabular-nums">${escapeHtml(r.namKHV)}</td>
+  const srcText = (r) => {
+    if (r.sources && typeof r.sources === 'object') {
+      const entries = Object.entries(r.sources).filter(([, v]) => Math.round(Number(v) || 0) !== 0);
+      return entries.map(([k]) => k).join(', ') || '—';
+    }
+    return r.nguon || '—';
+  };
+
+  document.getElementById('adv-tbody').innerHTML = rows.slice(0, 300).map((r) => {
+    const isZero = r.du === 0;
+    const invVal = r.investor || '';
+    const isMissingInv = !invVal || invVal.includes('Chưa xác định');
+    const invCell = canEditInv && r.maDA
+      ? `<div style="display:flex;gap:3px;align-items:center;"><input type="text" class="adv-inv-inp ${isMissingInv ? 'is-missing' : ''}" data-mada="${escapeHtml(r.maDA)}" value="${escapeHtml(isMissingInv ? '' : invVal)}" placeholder="Nhập CĐT..." /><button class="btn-xs adv-inv-save" data-mada="${escapeHtml(r.maDA)}" type="button" title="Lưu CĐT">💾</button></div>`
+      : escapeHtml(shortInvName(invVal || 'Chưa xác định CĐT'));
+    const bDu = r.baselineDu !== undefined ? r.baselineDu : r.du;
+    return `<tr class="${isZero ? 'row-zero-adv' : ''}">
+      <td class="mono" style="font-size:11px;"><div>${escapeHtml(r.hmTm || r.maDA)}</div><div class="text-muted" style="font-size:10px;">DA: ${escapeHtml(r.maDA || '—')}</div></td>
+      <td style="font-weight:600;max-width:210px;">${escapeHtml(r.tenDA)}</td>
+      <td style="font-size:11px;max-width:190px;">${invCell}</td>
       <td class="center mono">${escapeHtml(r.maNDKT)}</td>
-      <td class="center">${escapeHtml(r.nguon)}</td>
-      <td class="center tabular-nums">${escapeHtml(r.ngayBD)}</td>
+      <td class="center adv-src-col ${showSource ? '' : 'hidden'}">${escapeHtml(srcText(r))}</td>
+      <td class="center tabular-nums">${escapeHtml(r.ngayBD || (r.settledAt ? fmtDateVN(parseIsoOrVnDate(r.settledAt)) : '—'))}</td>
+      <td class="num">${fmtVnd(bDu)}</td>
+      <td class="num text-teal">${r.newTu ? fmtVnd(r.newTu) : '—'}</td>
+      <td class="num">${r.newHu ? fmtVnd(r.newHu) : '—'}</td>
+      <td class="num">${r.newNt ? fmtVnd(r.newNt) : '—'}</td>
+      <td class="num">${r.newDc ? fmtVnd(r.newDc) : '—'}</td>
       <td class="num" style="font-weight:700;background:#f8fafc;">${fmtVnd(r.du)}</td>
       <td class="num">${r.u3 ? fmtVnd(r.u3) : '—'}</td>
       <td class="num text-emerald">${r.m36c ? fmtVnd(r.m36c) : '—'}</td>
@@ -1170,17 +1310,37 @@ function renderAdvances() {
       <td class="num text-amber">${r.m69p ? fmtVnd(r.m69p) : '—'}</td>
       <td class="num text-rose" style="font-weight:600;">${r.o9c ? fmtVnd(r.o9c) : '—'}</td>
       <td class="num text-rose" style="font-weight:600;">${r.o9p ? fmtVnd(r.o9p) : '—'}</td>
-      <td class="center tabular-nums" style="font-weight:700;">${r.months}</td>
-      <td>${r.is9251 ? '<span class="pill pill-amber">NDKT 9251: Rà soát ngày hoàn</span>' : ''}</td>
-    </tr>
-  `).join('') || `<tr><td colspan="18" class="center text-muted" style="padding:20px;">Không có khoản dư tạm ứng khớp bộ lọc.</td></tr>`;
+      <td class="center tabular-nums" style="font-weight:700;">${isZero ? '0' : r.months}</td>
+      <td>${isZero ? '<span class="pill pill-slate">Đã hết dư</span>' : (r.is9251 ? '<span class="pill pill-amber">NDKT 9251: Rà soát ngày hoàn</span>' : '')}</td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="21" class="center text-muted" style="padding:20px;">Không có khoản dư tạm ứng khớp bộ lọc.</td></tr>`;
+
+  document.querySelectorAll('.adv-inv-save').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      const maDA = btn.dataset.mada;
+      const inp = btn.parentElement?.querySelector('.adv-inv-inp');
+      const investor = (inp?.value || '').trim();
+      try {
+        const res = await apiFetch('/api/advances/investor', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fiscalYear: state.activeYear, maDA, investor }),
+        });
+        state.advanceInvestorOverrides = res.investorOverrides || state.advanceInvestorOverrides;
+        (state.advanceGroups || []).forEach((g) => { if (String(g.maDA) === maDA) g.investor = res.investor; });
+        (state.advanceSummary || []).forEach((a) => { if (String(a.maDA) === maDA) a.investor = res.investor; });
+        showToast(`Đã lưu CĐT thủ công cho mã DA ${maDA}!`);
+        renderAdvances();
+      } catch (err) { showToast(err.message, 'error'); }
+    })
+  );
 }
 
 function exportAdvancesWorkbook() {
   const rows = getFilteredAdvances(), yr = state.activeYear;
+  const showSource = Boolean(document.getElementById('adv-show-source')?.checked);
   const refStr = fmtDateVN(parseIsoOrVnDate(state.advRefDate)) || state.advRefDate;
   const byInv = new Map();
-  for (const r of rows) {
+  for (const r of rows.filter((x) => x.du !== 0)) {
     const inv = r.investor || 'Chưa xác định CĐT';
     if (!byInv.has(inv)) byInv.set(inv, { inv, cnt: 0, du: 0, u3: 0, m36c: 0, m36p: 0, m69c: 0, m69p: 0, o9c: 0, o9p: 0, c9251: 0 });
     const g = byInv.get(inv);
@@ -1199,10 +1359,13 @@ function exportAdvancesWorkbook() {
     ['', 'TỔNG SỐ', tot.cnt, tot.du, tot.u3, tot.m36c, tot.m36p, tot.m69c, tot.m69p, tot.o9c, tot.o9p, tot.c9251],
     ...invArr.map((x, idx) => [idx + 1, x.inv, x.cnt, x.du, x.u3, x.m36c, x.m36p, x.m69c, x.m69p, x.o9c, x.o9p, x.c9251]),
   ];
+  const srcHdr = showSource ? ['Nguồn'] : [];
+  const srcVal = (r) => showSource ? [r.sources ? Object.keys(r.sources).join(',') : (r.nguon || '')] : [];
   const sheetDetail = [
-    ['Đơn vị', 'Mã DA', 'Tên dự án', 'Chủ đầu tư', 'HM-TM (I)', 'Năm KHV', 'NDKT', 'Nguồn', 'Ngày BĐ', `Dư chưa TH (Đồng — chốt ${refStr})`, '< 3T', `3-<6T (${yr})`, '3-<6T (Trước)', `6-<9T (${yr})`, '6-<9T (Trước)', `>=9T (${yr})`, '>=9T (Trước)', 'Số tháng', 'Cảnh báo NDKT 9251'],
-    ...rows.map((r) => [TREASURY_UNIT_NAMES[r.unit] || r.unit, r.maDA, r.tenDA, r.investor || '', r.hmTm, r.namKHV, r.maNDKT, r.nguon, r.ngayBD, r.du, r.u3, r.m36c, r.m36p, r.m69c, r.m69p, r.o9c, r.o9p, r.months, r.is9251 ? 'NDKT 9251: rà soát ngày hoàn' : '']),
+    ['Đơn vị', 'Mã DA', 'HM-TM (I)', 'Tên dự án', 'Chủ đầu tư', 'NDKT', ...srcHdr, 'Ngày BĐ', 'Dư mốc gốc (Đồng)', 'TU mới (+)', 'HU (−)', 'NT (−)', 'ĐC (±)', `Dư hiện tại (Đồng — chốt ${refStr})`, '< 3T', `3-<6T (${yr})`, '3-<6T (Trước)', `6-<9T (${yr})`, '6-<9T (Trước)', `>=9T (${yr})`, '>=9T (Trước)', 'Số tháng', 'Cảnh báo'],
+    ...rows.map((r) => [TREASURY_UNIT_NAMES[r.unit] || r.unit, r.maDA, r.hmTm, r.tenDA, r.investor || '', r.maNDKT, ...srcVal(r), r.ngayBD, r.baselineDu !== undefined ? r.baselineDu : r.du, r.newTu || 0, r.newHu || 0, r.newNt || 0, r.newDc || 0, r.du, r.u3, r.m36c, r.m36p, r.m69c, r.m69p, r.o9c, r.o9p, r.months, r.du === 0 ? 'Đã hết dư' : (r.is9251 ? 'NDKT 9251: rà soát ngày hoàn' : '')]),
   ];
+  const moneyOffset = showSource ? 1 : 0;
   exportMultiSheetExcel([
     {
       name: 'Tong_hop_CDT', rows: sheetSummary, headerRows: [0], totalRows: [1],
@@ -1210,87 +1373,321 @@ function exportAdvancesWorkbook() {
       colWidths: [6, 42, 10, 18, 15, 15, 15, 15, 15, 15, 15, 12], freezeRow: 1, landscape: true,
     },
     {
-      name: 'Chi_tiet_Qua_han_9251', rows: sheetDetail, headerRows: [0],
-      centerCols: [0, 1, 5, 6, 7, 8, 17], moneyCols: [9, 10, 11, 12, 13, 14, 15, 16], intMoney: true,
-      colWidths: [12, 12, 42, 34, 22, 10, 10, 9, 12, 18, 14, 14, 14, 14, 14, 14, 14, 9, 26], freezeRow: 1, landscape: true,
+      name: 'PHAN_LOAI_DU', rows: sheetDetail, headerRows: [0],
+      centerCols: [0, 1, 5, 6 + moneyOffset, 20 + moneyOffset],
+      moneyCols: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19].map((i) => i + moneyOffset),
+      intMoney: true,
+      colWidths: [12, 11, 22, 42, 30, 9, ...(showSource ? [10] : []), 12, 16, 14, 14, 14, 14, 17, 14, 14, 14, 14, 14, 14, 14, 9, 24],
+      freezeRow: 1, landscape: true,
     },
   ], `BCVDT_DuTamUng_3_6_9_${yr}_${state.advRefDate}.xlsx`);
   showToast(`Đã xuất Excel .xlsx 2 sheet (${invArr.length} CĐT · ${rows.length} dòng chi tiết)!`);
 }
 
-// ================= TAB 4: ĐỐI CHIẾU & SO SÁNH (3 NGUỒN + DRILL-DOWN + GIẢI TRÌNH) =================
-function buildDrilldownHtml(p, tObj, hObj) {
+// ================= TAB 4: ĐỐI CHIẾU & SO SÁNH (CHÍNH XÁC 0 Đ + ADMIN-ONLY TABMIS) =================
+function getTabmisForProjectRow(p, tm) {
+  const code = p?.code || '';
+  if (!code || !state.user?.isAdmin) return null;
+  const unitMap = state.tabmisUnitProject || {};
+  const hasUnitMap = Object.keys(unitMap).length > 0;
+  if (hasUnitMap) {
+    const upKey = `${p.unit || 'nv1'}|${code}`;
+    if (unitMap[upKey]) return unitMap[upKey];
+    if (state.activeUnit === 'ALL' && tm[code]) return tm[code];
+    return null;
+  }
+  return tm[code] || null;
+}
+
+function fmtDiffDisplay(cls) {
+  if (!cls) return '—';
+  if (cls.status === 'ROUNDING') return fmtExactVnd(cls.diffVnd);
+  return fmtVnd(cls.diffVnd);
+}
+
+function diffCellClass(cls) {
+  if (!cls) return 'text-muted';
+  if (cls.status === 'EXACT') return 'text-emerald';
+  if (cls.status === 'ROUNDING') return 'text-amber';
+  if (cls.status === 'EXPLAINED') return '';
+  return 'diff-cell';
+}
+
+function buildDrilldownHtml(p, tObj, hObj, isAdmin) {
+  const colSpan = isAdmin ? 18 : 12;
   const rows = DRILL_SOURCES.map((sm) => {
     const dVal = Number(p.src?.[sm.key] || 0);
-    const tVal = Number(tObj?.bySource?.[sm.key]?.tt || 0);
+    const tVal = isAdmin ? Number(tObj?.bySource?.[sm.key]?.tt || 0) : 0;
     const hVal = Number(hObj?.bySource?.[sm.key]?.tt || 0);
     if (Math.abs(dVal) < 1e-6 && Math.abs(tVal) < 1e-6 && Math.abs(hVal) < 1e-6) return '';
-    const diffTm = tObj ? (dVal - tVal) : null;
-    const diffTh = hObj && Object.keys(hObj.bySource || {}).length ? (dVal - hVal) : null;
+    const dVnd = Math.round(dVal * 1e6);
+    const tmCls = isAdmin && tObj ? classifyVarianceLocal(dVnd, Math.round(tVal * 1e6), 0, '') : null;
+    const thCls = hObj && Object.keys(hObj.bySource || {}).length ? classifyVarianceLocal(dVnd, Math.round(hVal * 1e6), 0, '') : null;
     return `<tr>
       <td><span class="breakdown-dot" style="background:${sm.color};margin-right:6px;"></span>${escapeHtml(sm.label)}</td>
-      <td class="num">${tObj ? fmtNum(tVal) : '—'}</td>
+      ${isAdmin ? `<td class="num">${tObj ? fmtNum(tVal) : '—'}</td>` : ''}
       <td class="num text-teal" style="font-weight:600;">${fmtNum(dVal)}</td>
       <td class="num">${hObj && Object.keys(hObj.bySource || {}).length ? fmtNum(hVal) : '—'}</td>
-      <td class="num ${diffTm !== null && Math.abs(diffTm) > 0.01 ? 'diff-cell' : ''}">${diffTm !== null ? fmtNum(diffTm) : '—'}</td>
-      <td class="num ${diffTh !== null && Math.abs(diffTh) > 0.01 ? 'diff-cell' : ''}">${diffTh !== null ? fmtNum(diffTh) : '—'}</td>
+      ${isAdmin ? `<td class="num ${diffCellClass(tmCls)}" title="${tmCls ? escapeHtml(fmtExactVnd(tmCls.diffVnd)) : ''}">${fmtDiffDisplay(tmCls)}</td>` : ''}
+      <td class="num ${diffCellClass(thCls)}" title="${thCls ? escapeHtml(fmtExactVnd(thCls.diffVnd)) : ''}">${fmtDiffDisplay(thCls)}</td>
     </tr>`;
   }).filter(Boolean).join('');
-  return `<tr class="drill-row"><td colspan="14">
+  return `<tr class="drill-row"><td colspan="${colSpan}">
     <div style="font-size:11px;font-weight:700;color:#0f766e;margin-bottom:6px;">Chi tiết đối chiếu theo Nguồn vốn — Mã DA ${escapeHtml(p.code || '—')} (${escapeHtml(TREASURY_UNIT_NAMES[p.unit || 'nv1'] || p.unit)})</div>
     <table class="drill-table">
-      <thead><tr><th>Nhóm nguồn vốn</th><th class="num">Tabmis GN</th><th class="num">ĐTKB GN</th><th class="num">THBC GN</th><th class="num">Lệch ĐTKB − Tabmis</th><th class="num">Lệch ĐTKB − THBC</th></tr></thead>
-      <tbody>${rows || `<tr><td colspan="6" class="center text-muted">Chưa phát sinh thanh toán theo nguồn cho dự án này.</td></tr>`}</tbody>
+      <thead><tr><th>Nhóm nguồn vốn</th>${isAdmin ? '<th class="num">Tabmis GN</th>' : ''}<th class="num">ĐTKB GN</th><th class="num">THBC GN</th>${isAdmin ? '<th class="num">Lệch ĐTKB − Tabmis</th>' : ''}<th class="num">Lệch ĐTKB − THBC</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="${isAdmin ? 6 : 4}" class="center text-muted">Chưa phát sinh thanh toán theo nguồn cho dự án này.</td></tr>`}</tbody>
     </table>
   </td></tr>`;
+}
+
+function renderTabmisOdaCrossCheck() {
+  const card = document.getElementById('tabmis-oda-card');
+  const badge = document.getElementById('tabmis-oda-badge');
+  const tbody = document.getElementById('tabmis-oda-tbody');
+  if (!card || !badge || !tbody) return;
+  if (!state.user?.isAdmin) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+
+  const odaMap = state.tabmisOda || {};
+  const gdnMap = new Map();
+  for (const r of state.f53 || []) {
+    const unit = r.u || 'nv1';
+    const maDA = String(r.c || '').trim();
+    const nguon = String(r.t || '').replace(/^0+/, '');
+    if (!maDA || !nguon) continue;
+    const key = `${unit}|${maDA}|${nguon}`;
+    if (!gdnMap.has(key)) gdnMap.set(key, { unit, maDA, nguon, vnd: 0, years: new Set() });
+    const g = gdnMap.get(key);
+    g.vnd += Math.round((Number(r.a) || 0) * 1e6);
+    if (r.y) g.years.add(String(r.y));
+  }
+
+  const keys = Array.from(new Set([...Object.keys(odaMap), ...gdnMap.keys()])).sort();
+  const rows = keys.map((k) => {
+    const tm = odaMap[k] || null;
+    const gd = gdnMap.get(k) || null;
+    const unit = tm?.unit || gd?.unit || 'nv1';
+    if (state.activeUnit !== 'ALL' && unit !== state.activeUnit) return null;
+    const maDA = tm?.maDA || gd?.maDA || '';
+    const nguon = tm?.nguon || gd?.nguon || '';
+    const v = tm?.vnd || {};
+    const a1466 = Math.round(Number(v.a1466) || 0);
+    const a1416 = Math.round(Number(v.a1416) || 0);
+    const a8956 = Math.round(Number(v.a8956) || 0);
+    const tmTotal = Math.round(Number(v.totalOda) || 0);
+    const gdnVnd = gd ? gd.vnd : 0;
+    const cls = classifyVarianceLocal(gdnVnd, tmTotal, 0, '');
+    const years = gd ? Array.from(gd.years).sort().join(', ') : '';
+    const yrNote = years && years !== String(state.activeYear) ? ` <span class="text-muted" style="font-size:10px;">(năm ${escapeHtml(years)})</span>` : '';
+    return { unit, maDA, nguon, a1466, a1416, a8956, tmTotal, gdnVnd, cls, yrNote };
+  }).filter(Boolean).sort((a, b) => Math.abs(b.cls.diffVnd) - Math.abs(a.cls.diffVnd));
+
+  badge.textContent = `${rows.length} mục`;
+  tbody.innerHTML = rows.map((r) => {
+    const pillCls = r.cls.status === 'EXACT' ? 'pill-emerald' : r.cls.status === 'ROUNDING' ? 'pill-rounding' : 'pill-rose';
+    return `<tr>
+      <td class="center mono" style="text-transform:uppercase;">${escapeHtml(r.unit)}</td>
+      <td class="mono">${escapeHtml(r.maDA)}${r.yrNote}</td>
+      <td class="center mono">${escapeHtml(r.nguon)}</td>
+      <td class="num" title="${escapeHtml(fmtExactVnd(r.a1466))}">${fmtVnd(r.a1466)}</td>
+      <td class="num" title="${escapeHtml(fmtExactVnd(r.a1416))}">${fmtVnd(r.a1416)}</td>
+      <td class="num" title="${escapeHtml(fmtExactVnd(r.a8956))}">${fmtVnd(r.a8956)}</td>
+      <td class="num bg-sky-soft" style="font-weight:700;" title="${escapeHtml(fmtExactVnd(r.tmTotal))}">${fmtVnd(r.tmTotal)}</td>
+      <td class="num bg-teal-soft" style="font-weight:700;" title="${escapeHtml(fmtExactVnd(r.gdnVnd))}">${fmtVnd(r.gdnVnd)}</td>
+      <td class="num ${diffCellClass(r.cls)}" style="font-weight:700;" title="${escapeHtml(fmtExactVnd(r.cls.diffVnd))}">${fmtDiffDisplay(r.cls)}</td>
+      <td class="center"><span class="pill ${pillCls}">${escapeHtml(r.cls.label)}</span></td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="10" class="center text-muted" style="padding:16px;">Chưa có dữ liệu nguồn 53/54 từ Tabmis hoặc GDN 9.5.</td></tr>`;
+}
+
+function renderTabmisAdvanceCrossCheck() {
+  const card = document.getElementById('tabmis-adv-cross-card');
+  const badge = document.getElementById('tabmis-adv-cross-badge');
+  const sumBox = document.getElementById('tabmis-adv-cross-summary');
+  const tbody = document.getElementById('tabmis-adv-cross-tbody');
+  if (!card || !badge || !sumBox || !tbody) return;
+  if (!state.user?.isAdmin) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+
+  const projNames = new Map();
+  for (const p of state.projects || []) if (p.code && p.name && !projNames.has(p.code)) projNames.set(p.code, p.name);
+
+  const tmByCode = new Map();
+  for (const up of Object.values(state.tabmisUnitProject || {})) {
+    if ((up.unit || '') !== 'nv1' || !up.maDA) continue;
+    const code = String(up.maDA).trim();
+    if (!tmByCode.has(code)) tmByCode.set(code, { a1713: 0, a1416: 0, ckc: 0 });
+    const t = tmByCode.get(code);
+    t.a1713 += Math.round(Number(up.vnd?.a1713) || 0);
+    t.a1416 += Math.round(Number(up.vnd?.a1416) || 0);
+    t.ckc += Math.round(Number(up.vnd?.ckc) || 0);
+  }
+
+  const advSource = (state.advanceGroups && state.advanceGroups.length) ? state.advanceGroups : (state.advanceSummary || []);
+  const advByCode = new Map();
+  for (const g of advSource) {
+    if ((g.unit || 'nv1') !== 'nv1' || !g.maDA) continue;
+    const code = String(g.maDA).trim();
+    if (g.tenDA && !projNames.has(code)) projNames.set(code, g.tenDA);
+    advByCode.set(code, (advByCode.get(code) || 0) + Math.round(Number(g.du) || 0));
+  }
+
+  const codes = Array.from(new Set([...tmByCode.keys(), ...advByCode.keys()]));
+  let sum1713 = 0, sum1416 = 0, sumCkc = 0, sumAdv = 0, exactCnt = 0, roundCnt = 0, diffCnt = 0;
+  const rows = codes.map((code) => {
+    const t = tmByCode.get(code) || { a1713: 0, a1416: 0, ckc: 0 };
+    const advDu = advByCode.get(code) || 0;
+    const tmTotal = t.a1713 + t.a1416;
+    if (tmTotal === 0 && advDu === 0 && t.ckc === 0) return null;
+    sum1713 += t.a1713; sum1416 += t.a1416; sumCkc += t.ckc; sumAdv += advDu;
+    const noteText = state.compareNotes[code]?.text || '';
+    const savedCat = state.compareNotes[code]?.category || '';
+    const cls = classifyVarianceLocal(advDu, tmTotal, t.ckc, savedCat);
+    if (cls.status === 'EXACT') exactCnt++;
+    else if (cls.status === 'ROUNDING') roundCnt++;
+    else diffCnt++;
+    return { code, name: projNames.get(code) || '—', noteText, a1713: t.a1713, a1416: t.a1416, ckc: t.ckc, advDu, cls };
+  }).filter(Boolean).sort((a, b) => Math.abs(b.cls.diffVnd) - Math.abs(a.cls.diffVnd));
+
+  const netDiff = sumAdv - (sum1713 + sum1416);
+  const netCls = classifyVarianceLocal(sumAdv, sum1713 + sum1416, sumCkc, '');
+  badge.textContent = `${rows.length} mã DA`;
+  sumBox.innerHTML = `<strong>Tổng hợp KBNN 2261 (NV1):</strong> Tabmis 1713 = <strong>${escapeHtml(fmtExactVnd(sum1713))}</strong> · Tabmis 1416 = <strong>${escapeHtml(fmtExactVnd(sum1416))}</strong> · Tổng TM (1713+1416) = <strong>${escapeHtml(fmtExactVnd(sum1713 + sum1416))}</strong> · Sổ 3–6–9 (NV1) = <strong>${escapeHtml(fmtExactVnd(sumAdv))}</strong> · Chênh lệch = <strong class="${diffCellClass(netCls)}">${escapeHtml(fmtExactVnd(netDiff))}</strong> (${exactCnt} khớp 0 đ · ${roundCnt} lệch ≤1.000đ · ${diffCnt} lệch &gt;1.000đ).`;
+
+  tbody.innerHTML = rows.map((r) => {
+    const pillCls = r.cls.status === 'EXACT' ? 'pill-emerald' : r.cls.status === 'ROUNDING' ? 'pill-rounding' : r.cls.status === 'EXPLAINED' ? 'pill-indigo' : (r.cls.suggestedCategory === 'A' ? 'pill-amber' : 'pill-rose');
+    return `<tr>
+      <td class="mono">${escapeHtml(r.code)}</td>
+      <td><div style="font-weight:600;">${escapeHtml(r.name)}</div>${r.noteText ? `<div class="text-muted" style="font-size:10.5px;">Ghi chú mã/GT: ${escapeHtml(r.noteText)}</div>` : ''}</td>
+      <td class="num bg-sky-soft" title="${escapeHtml(fmtExactVnd(r.a1713))}">${fmtVnd(r.a1713)}</td>
+      <td class="num bg-sky-soft" title="${escapeHtml(fmtExactVnd(r.a1416))}">${fmtVnd(r.a1416)}</td>
+      <td class="num text-muted" title="${escapeHtml(fmtExactVnd(r.ckc))}">${r.ckc ? fmtVnd(r.ckc) : '—'}</td>
+      <td class="num bg-teal-soft" style="font-weight:700;" title="${escapeHtml(fmtExactVnd(r.advDu))}">${fmtVnd(r.advDu)}</td>
+      <td class="num ${diffCellClass(r.cls)}" style="font-weight:700;" title="${escapeHtml(fmtExactVnd(r.cls.diffVnd))}">${fmtDiffDisplay(r.cls)}</td>
+      <td class="center"><span class="pill ${pillCls}">${escapeHtml(r.cls.label)}</span></td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="8" class="center text-muted" style="padding:16px;">Chưa có dữ liệu đối chiếu chéo Tabmis 1713/1416 ↔ Sổ 3–6–9.</td></tr>`;
 }
 
 function renderCompare() {
   const fMode = document.getElementById('cmp-filter').value;
   const q = normKey(document.getElementById('cmp-search').value);
-  const tm = state.cmpSources.tabmis || {}, th = state.cmpSources.thbc || {};
-  const hasTm = Object.keys(tm).length > 0, hasTh = Object.keys(th).length > 0;
+  const isAdmin = Boolean(state.user?.isAdmin);
+  const tm = isAdmin ? (state.cmpSources.tabmis || {}) : {};
+  const th = state.cmpSources.thbc || {};
+  const hasTm = isAdmin && (Object.keys(tm).length > 0 || Object.keys(state.tabmisUnitProject || {}).length > 0);
+  const hasTh = Object.keys(th).length > 0;
   const scoped = getScopedProjects();
   const canEditNote = !state.user?.isLeader;
 
+  document.getElementById('tabmis-admin-banner')?.classList.toggle('hidden', !isAdmin);
+  document.querySelectorAll('.tabmis-admin-col').forEach((el) => el.classList.toggle('hidden', !isAdmin));
+
   document.getElementById('cmp-stat-dtkb').textContent = `Đang hiển thị ${scoped.length} dự án (${state.activeUnit.toUpperCase()}).`;
-  document.getElementById('cmp-badge-tabmis').textContent = hasTm ? 'Đã nạp' : 'Chờ bổ sung đủ file';
-  document.getElementById('cmp-stat-tabmis').textContent = hasTm ? `Đã nạp ${Object.keys(tm).length} mã dự án từ Tabmis.` : 'Chưa nạp bộ file đầy đủ — có thể tải lên tại Tab 5.';
+  document.getElementById('cmp-badge-tabmis').textContent = !isAdmin ? 'Chỉ Admin' : (hasTm ? 'Đã nạp 6 TK' : 'Chờ bổ sung đủ file');
+  document.getElementById('cmp-stat-tabmis').textContent = !isAdmin
+    ? 'Chi tiết 6 TK Tabmis và cảnh báo đối chiếu chỉ hiển thị cho Quản trị viên.'
+    : (hasTm
+      ? `Đã nạp ${Object.keys(tm).length} mã DA · CKC (*): ${fmtExactVnd(state.tabmisMeta?.ckcTotalVnd || 0)} · ĐTKB khớp 0 đ mới tính Khớp.`
+      : 'Chưa nạp bộ 6 file TSV Tabmis — có thể tải lên tại Tab 5.');
   document.getElementById('cmp-badge-thbc').textContent = hasTh ? 'Đã nạp' : 'Chờ bổ sung file';
   document.getElementById('cmp-stat-thbc').textContent = hasTh ? `Đã nạp ${Object.keys(th).length} mã dự án từ THBC.` : 'Chưa có file THBC — có thể tải lên tại Tab 5.';
 
+  let exactCnt = 0, roundCnt = 0, explainedCnt = 0, unexpCnt = 0;
   const rows = scoped.map((p, idx) => {
+    const code = p.code || '';
     const dKhv = p.khv25 + p.khv26, dTt = p.tt25 + pTt26Adj(p);
-    const tObj = p.code && tm[p.code] ? tm[p.code] : null;
-    const hObj = p.code && th[p.code] ? th[p.code] : null;
-    const diffTm = tObj ? (dTt - (tObj.tt || 0)) : null;
-    const diffTh = hObj ? (dTt - (hObj.tt || 0)) : null;
-    let hasDiff = false;
-    if (tObj && (Math.abs((tObj.khv || 0) - dKhv) > 0.01 || Math.abs(diffTm) > 0.01)) hasDiff = true;
-    if (hObj && (Math.abs((hObj.khv || 0) - dKhv) > 0.01 || Math.abs(diffTh) > 0.01)) hasDiff = true;
-    return { idx: idx + 1, p, dKhv, dTt, tObj, hObj, diffTm, diffTh, hasDiff };
+    const dTtVnd = Math.round(dTt * 1e6);
+    const tObj = isAdmin ? getTabmisForProjectRow(p, tm) : null;
+    const hObj = code && th[code] ? th[code] : null;
+    const noteObj = code ? state.compareNotes[code] : null;
+    const v = tObj?.vnd || null;
+    const tTtVnd = tObj ? (v ? Math.round(Number(v.totalTt) || 0) : Math.round((Number(tObj.tt) || 0) * 1e6)) : 0;
+    const tCkcVnd = tObj ? (v ? Math.round(Number(v.ckc) || 0) : Math.round((Number(tObj.ckc) || 0) * 1e6)) : 0;
+    const hTtVnd = hObj ? Math.round((Number(hObj.tt) || 0) * 1e6) : 0;
+
+    const tmCls = tObj ? classifyVarianceLocal(dTtVnd, tTtVnd, tCkcVnd, noteObj?.category || '') : null;
+    const thCls = hObj ? classifyVarianceLocal(dTtVnd, hTtVnd, 0, '') : null;
+
+    let overall = 'WAITING';
+    if (tmCls || thCls) {
+      if (tmCls?.status === 'UNEXPLAINED' || thCls?.status === 'UNEXPLAINED') { overall = 'UNEXPLAINED'; unexpCnt++; }
+      else if (tmCls?.status === 'EXPLAINED') { overall = 'EXPLAINED'; explainedCnt++; }
+      else if (tmCls?.status === 'ROUNDING' || thCls?.status === 'ROUNDING') { overall = 'ROUNDING'; roundCnt++; }
+      else { overall = 'EXACT'; exactCnt++; }
+    }
+    const anyDiff = Boolean((tmCls && tmCls.diffVnd !== 0) || (thCls && thCls.diffVnd !== 0));
+    return { idx: idx + 1, p, code, dKhv, dTt, tObj, v, hObj, noteObj, tmCls, thCls, overall, anyDiff, tCkcVnd };
   }).filter((r) => {
-    if (fMode === 'DIFF' && !r.hasDiff) return false;
-    if (fMode === 'OK' && (r.hasDiff || (!r.tObj && !r.hObj))) return false;
-    if (q && !normKey(`${r.p.code} ${r.p.name} ${r.p.investor}`).includes(q)) return false;
+    if (fMode === 'UNEXPLAINED' && r.overall !== 'UNEXPLAINED') return false;
+    if (fMode === 'ROUNDING' && r.overall !== 'ROUNDING') return false;
+    if (fMode === 'DIFF' && !r.anyDiff) return false;
+    if (fMode === 'OK' && r.overall !== 'EXACT') return false;
+    if (q && !normKey(`${r.code} ${r.p.name} ${r.p.investor} ${r.noteObj?.text || ''}`).includes(q)) return false;
     return true;
   });
 
+  if (isAdmin) {
+    const sumEl = document.getElementById('tabmis-admin-summary-text');
+    if (sumEl) {
+      sumEl.innerHTML = `Chế độ Quản trị viên (lãnh đạo không thấy bảng cảnh báo này): <strong>Khớp 0 đ: ${exactCnt}</strong> · <span style="color:#854d0e;font-weight:700;">Lệch nhỏ ≤1.000đ: ${roundCnt}</span> · <span style="color:#3730a3;font-weight:700;">Đã GT (A–D): ${explainedCnt}</span> · <span style="color:#9f1239;font-weight:700;">Chưa GT (&gt;1.000đ): ${unexpCnt}</span> · Tổng CKC (*): <strong>${escapeHtml(fmtExactVnd(state.tabmisMeta?.ckcTotalVnd || 0))}</strong>.`;
+    }
+  }
+
+  const colSpan = isAdmin ? 18 : 12;
   document.getElementById('cmp-tbody').innerHTML = rows.map((r) => {
-    const code = r.p.code || '';
+    const code = r.code;
     const isExp = code && state.expandedCompare.has(code);
-    const tdTm = r.tObj
-      ? `<td class="num ${Math.abs((r.tObj.khv || 0) - r.dKhv) > 0.01 ? 'diff-cell' : ''}">${fmtNum(r.tObj.khv || 0)}</td><td class="num ${Math.abs(r.diffTm) > 0.01 ? 'diff-cell' : ''}">${fmtNum(r.tObj.tt || 0)}</td>`
-      : `<td class="center text-muted">—</td><td class="center text-muted">—</td>`;
+    let tdTm = '';
+    if (isAdmin) {
+      if (r.tObj) {
+        const aPrev = Math.round((Number(r.v?.a1813) || 0) + (Number(r.v?.a1466) || 0));
+        const aCurAdv = Math.round((Number(r.v?.a1713) || 0) + (Number(r.v?.a1416) || 0));
+        const psTu = Math.round((Number(r.v?.newAdvDom) || 0) + (Number(r.v?.newAdvOda) || 0));
+        const aPay = Math.round((Number(r.v?.a8211) || 0) + (Number(r.v?.a8956) || 0));
+        const tTot = r.v ? Math.round(Number(r.v.totalTt) || 0) : Math.round((Number(r.tObj.tt) || 0) * 1e6);
+        tdTm = `<td class="num" title="${escapeHtml(fmtExactVnd(aPrev))}">${fmtVnd(aPrev)}</td>
+          <td class="num" title="${escapeHtml(fmtExactVnd(aCurAdv))}">${fmtVnd(aCurAdv)}</td>
+          <td class="num" title="${escapeHtml(fmtExactVnd(psTu))}">${fmtVnd(psTu)}</td>
+          <td class="num" title="${escapeHtml(fmtExactVnd(aPay))}">${fmtVnd(aPay)}</td>
+          <td class="num bg-sky-soft" style="font-weight:700;" title="${escapeHtml(fmtExactVnd(tTot))}">${fmtVnd(tTot)}</td>
+          <td class="num text-muted" title="${escapeHtml(fmtExactVnd(r.tCkcVnd))}">${r.tCkcVnd ? fmtVnd(r.tCkcVnd) : '—'}</td>`;
+      } else {
+        tdTm = `<td class="center text-muted">—</td><td class="center text-muted">—</td><td class="center text-muted">—</td><td class="center text-muted">—</td><td class="center text-muted">—</td><td class="center text-muted">—</td>`;
+      }
+    }
     const tdTh = r.hObj
-      ? `<td class="num ${Math.abs((r.hObj.khv || 0) - r.dKhv) > 0.01 ? 'diff-cell' : ''}">${fmtNum(r.hObj.khv || 0)}</td><td class="num ${Math.abs(r.diffTh) > 0.01 ? 'diff-cell' : ''}">${fmtNum(r.hObj.tt || 0)}</td>`
+      ? `<td class="num ${Math.abs(Math.round((r.hObj.khv || 0) * 1e6) - Math.round(r.dKhv * 1e6)) > 0 ? 'text-amber' : ''}">${fmtNum(r.hObj.khv || 0)}</td><td class="num ${diffCellClass(r.thCls)}">${fmtNum(r.hObj.tt || 0)}</td>`
       : `<td class="center text-muted">—</td><td class="center text-muted">—</td>`;
-    const tdDiff = `<td class="num ${r.diffTm !== null && Math.abs(r.diffTm) > 0.01 ? 'diff-cell' : 'text-muted'}">${r.diffTm !== null ? fmtNum(r.diffTm) : '—'}</td><td class="num ${r.diffTh !== null && Math.abs(r.diffTh) > 0.01 ? 'diff-cell' : 'text-muted'}">${r.diffTh !== null ? fmtNum(r.diffTh) : '—'}</td>`;
-    const st = !r.tObj && !r.hObj ? `<span class="pill pill-slate">Chờ nguồn</span>` : r.hasDiff ? `<span class="pill pill-rose">Có lệch</span>` : `<span class="pill pill-emerald">Khớp</span>`;
-    const noteObj = code ? state.compareNotes[code] : null;
+    const tdDiff = `<td class="num ${diffCellClass(r.tmCls)}" style="font-weight:600;" title="${r.tmCls ? escapeHtml(fmtExactVnd(r.tmCls.diffVnd)) : ''}">${fmtDiffDisplay(r.tmCls)}</td>
+      <td class="num ${diffCellClass(r.thCls)}" style="font-weight:600;" title="${r.thCls ? escapeHtml(fmtExactVnd(r.thCls.diffVnd)) : ''}">${fmtDiffDisplay(r.thCls)}</td>`;
+
+    let st = `<span class="pill pill-slate">Chờ nguồn</span>`;
+    if (r.overall === 'EXACT') st = `<span class="pill pill-emerald">Khớp 0 đ</span>`;
+    else if (r.overall === 'ROUNDING') st = `<span class="pill pill-rounding">Lệch ≤1.000đ</span>`;
+    else if (r.overall === 'EXPLAINED') st = `<span class="pill pill-indigo">Đã GT (${escapeHtml(r.tmCls?.suggestedCategory || '')})</span>`;
+    else if (r.overall === 'UNEXPLAINED') {
+      st = r.tmCls?.suggestedCategory === 'A'
+        ? `<span class="pill pill-amber">Gợi ý A (CKC)</span>`
+        : `<span class="pill pill-rose">Chưa GT</span>`;
+    }
+
+    const savedCat = r.noteObj?.category || '';
+    const catSelect = isAdmin && code
+      ? `<select class="cmp-cat-sel" data-code="${escapeHtml(code)}" title="Phân loại sai lệch Tabmis">
+          <option value="" ${!savedCat ? 'selected' : ''}>—</option>
+          <option value="A" ${savedCat === 'A' ? 'selected' : ''}>A: CKC</option>
+          <option value="B" ${savedCat === 'B' ? 'selected' : ''}>B: Thời điểm</option>
+          <option value="C" ${savedCat === 'C' ? 'selected' : ''}>C: Quy đổi mã</option>
+          <option value="D" ${savedCat === 'D' ? 'selected' : ''}>D: Năm/Cấp NS</option>
+          <option value="E" ${savedCat === 'E' ? 'selected' : ''}>E: Chưa rõ</option>
+        </select>`
+      : '';
     const noteCell = code && canEditNote
-      ? `<div style="display:flex;gap:4px;"><input type="text" class="inp inp-sm cmp-note-inp" data-code="${escapeHtml(code)}" value="${escapeHtml(noteObj?.text || '')}" placeholder="Giải trình..." style="width:145px;" /><button class="btn-xs cmp-note-save" data-code="${escapeHtml(code)}" type="button" title="Lưu giải trình">💾</button></div>`
-      : `<span class="text-muted" style="font-size:11px;">${escapeHtml(noteObj?.text || '—')}</span>`;
+      ? `<div style="display:flex;gap:4px;align-items:center;">${catSelect}<input type="text" class="inp inp-sm cmp-note-inp" data-code="${escapeHtml(code)}" value="${escapeHtml(r.noteObj?.text || '')}" placeholder="Giải trình..." style="width:140px;" /><button class="btn-xs cmp-note-save" data-code="${escapeHtml(code)}" type="button" title="Lưu giải trình">💾</button></div>`
+      : `<span class="text-muted" style="font-size:11px;">${escapeHtml(r.noteObj?.text || '—')}</span>`;
+
     const mainRow = `<tr>
       <td class="center">${code ? `<button class="btn-xs cmp-drill-btn" data-code="${escapeHtml(code)}" type="button" title="Chi tiết theo nguồn vốn">${isExp ? '▾' : '▸'}</button>` : ''}</td>
       <td class="center text-muted">${r.idx}</td>
@@ -1304,8 +1701,8 @@ function renderCompare() {
       <td class="center">${st}</td>
       <td>${noteCell}</td>
     </tr>`;
-    return mainRow + (isExp ? buildDrilldownHtml(r.p, r.tObj, r.hObj) : '');
-  }).join('') || `<tr><td colspan="14" class="center text-muted" style="padding:20px;">Không có dự án khớp bộ lọc.</td></tr>`;
+    return mainRow + (isExp ? buildDrilldownHtml(r.p, r.tObj, r.hObj, isAdmin) : '');
+  }).join('') || `<tr><td colspan="${colSpan}" class="center text-muted" style="padding:20px;">Không có dự án khớp bộ lọc.</td></tr>`;
 
   document.querySelectorAll('.cmp-drill-btn').forEach((btn) =>
     btn.addEventListener('click', () => {
@@ -1319,18 +1716,29 @@ function renderCompare() {
     btn.addEventListener('click', async () => {
       const code = btn.dataset.code;
       const inp = document.querySelector(`.cmp-note-inp[data-code="${CSS.escape(code)}"]`);
+      const catEl = document.querySelector(`.cmp-cat-sel[data-code="${CSS.escape(code)}"]`);
       const text = (inp?.value || '').trim();
+      const category = isAdmin ? (catEl?.value || '') : '';
       try {
         const res = await apiFetch('/api/compare/note', {
           method: 'PUT', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fiscalYear: state.activeYear, projectCode: code, text }),
+          body: JSON.stringify({ fiscalYear: state.activeYear, projectCode: code, text, category }),
         });
-        if (text) state.compareNotes[code] = res.note;
+        if (text || category) state.compareNotes[code] = res.note;
         else delete state.compareNotes[code];
         showToast(`Đã lưu giải trình cho mã DA ${code}.`);
+        renderCompare();
       } catch (err) { showToast(err.message, 'error'); }
     })
   );
+
+  if (isAdmin) {
+    renderTabmisOdaCrossCheck();
+    renderTabmisAdvanceCrossCheck();
+  } else {
+    document.getElementById('tabmis-oda-card')?.classList.add('hidden');
+    document.getElementById('tabmis-adv-cross-card')?.classList.add('hidden');
+  }
 }
 
 function renderAudit() {
@@ -2092,6 +2500,41 @@ function showUploadPreview(res) {
     khvBox.innerHTML = '';
   }
 
+  const advBox = document.getElementById('preview-adv-box');
+  if (advBox) {
+    const ap = res.preview.advancePreview;
+    if (ap) {
+      const mList = ap.missingHmTm || [];
+      const uList = ap.unmatchedYear || [];
+      const dcList = ap.dcPending || [];
+      let aHtml = `<div class="hl-box hl-teal"><strong>🔎 Rà soát ảnh hưởng Dư tạm ứng 3–6–9 (NV1 · cắt CT &gt; ${escapeHtml(ap.cutoffDate)}):</strong> +${ap.appliedTuCount} TU (${escapeHtml(fmtExactVnd(ap.appliedTuVnd))}) · −${ap.appliedHuCount} HU (${escapeHtml(fmtExactVnd(ap.appliedHuVnd))}) · −${ap.appliedNtCount} NT (${escapeHtml(fmtExactVnd(ap.appliedNtVnd))}) · Bỏ qua trùng: ${ap.skippedDuplicates || 0}.</div>`;
+      if (mList.length) {
+        aHtml += `<div class="card-flush card-indigo"><div class="card-head" style="background:#eef2ff;color:#312e81;"><strong>Thiếu mã HM-TM (Cột I) — ${mList.length} chứng từ</strong><span>Bổ sung trước khi Publish hoặc để chờ rà soát tại Tab 3</span></div>
+          <div class="table-wrap-sm"><table class="data-table"><thead><tr><th>Loại</th><th>Ngày CT</th><th>Số CT</th><th>Mã DA</th><th>NDKT</th><th>Năm</th><th class="num">Số tiền (đ)</th><th>Bổ sung HM-TM</th></tr></thead><tbody>
+          ${mList.map((m) => {
+            const dlId = `prev-dl-${String(m.id || '').replace(/[^a-z0-9]/gi, '_')}`;
+            const opts = (m.suggestions || []).map((sg) => `<option value="${escapeHtml(sg.hmTm)}">${escapeHtml(sg.hmTm)} (${sg.maNDKT}${sg.exactNdkt ? ' ★' : ''})</option>`).join('');
+            return `<tr><td>${escapeHtml(m.sheet)}</td><td class="mono">${escapeHtml(m.ngayCT)}</td><td class="mono">${escapeHtml(m.soCT)}</td><td class="mono">${escapeHtml(m.maDA)}</td><td class="center">${escapeHtml(m.maNDKT)}</td><td class="center">${escapeHtml(m.namKHV)}</td><td class="num">${escapeHtml(fmtExactVnd(m.amtVnd))}</td><td><input type="text" class="inp inp-sm prev-adv-hm" list="${dlId}" data-id="${escapeHtml(m.id)}" value="${escapeHtml(m.suggestions?.[0]?.hmTm || '')}" placeholder="Nhập/chọn HM-TM..." style="width:170px;" /><datalist id="${dlId}">${opts}</datalist></td></tr>`;
+          }).join('')}</tbody></table></div></div>`;
+      }
+      if (uList.length) {
+        aHtml += `<div class="card-flush card-amber"><div class="card-head card-head-amber"><strong>Lệch / thiếu dư cùng Năm KHV — ${uList.length} chứng từ</strong><span>Chọn năm cần trừ hoặc giữ chờ xử lý</span></div>
+          <div class="table-wrap-sm"><table class="data-table"><thead><tr><th>Loại</th><th>Ngày CT</th><th>HM-TM</th><th>NDKT</th><th>Năm CT</th><th class="num">Số tiền (đ)</th><th>Năm KHV trừ</th></tr></thead><tbody>
+          ${uList.map((m) => `<tr><td>${escapeHtml(m.sheet)}</td><td class="mono">${escapeHtml(m.ngayCT)}</td><td class="mono">${escapeHtml(m.hmTm)}</td><td class="center">${escapeHtml(m.maNDKT)}</td><td class="center">${escapeHtml(m.namKHV)}</td><td class="num">${escapeHtml(fmtExactVnd(m.amtVnd))}</td><td><select class="sel inp-sm prev-adv-year" data-id="${escapeHtml(m.id)}"><option value="">— Giữ chờ —</option>${(m.availableYears || []).map((y) => `<option value="${escapeHtml(y)}">Trừ năm ${escapeHtml(y)}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div></div>`;
+      }
+      if (dcList.length) {
+        aHtml += `<div class="card-flush card-sky"><div class="card-head" style="background:#f0f9ff;color:#0c4a6e;"><strong>Chứng từ Điều chỉnh (DC) liên quan tạm ứng — ${dcList.length} chứng từ</strong><span>Giữ nguyên dấu gốc để tránh sai lệch</span></div>
+          <div class="table-wrap-sm"><table class="data-table"><thead><tr><th>Ngày CT</th><th>Số CT</th><th>HM-TM</th><th>NDKT</th><th>Loại</th><th class="num">Số tiền gốc (đ)</th><th>Quyết định</th></tr></thead><tbody>
+          ${dcList.map((m) => `<tr><td class="mono">${escapeHtml(m.ngayCT)}</td><td class="mono">${escapeHtml(m.soCT)}</td><td class="mono">${escapeHtml(m.hmTm)}</td><td class="center">${escapeHtml(m.maNDKT)}</td><td>${escapeHtml(m.loai)}</td><td class="num">${escapeHtml(fmtExactVnd(m.amtVnd))}</td><td><select class="sel inp-sm prev-adv-dc" data-id="${escapeHtml(m.id)}"><option value="">— Giữ chờ —</option><option value="signed">Giữ đúng dấu (${m.amtVnd >= 0 ? '+' : '−'})</option><option value="increase">Tăng dư TU (+)</option><option value="reduce">Giảm dư TU (−)</option><option value="skip">Bỏ qua</option></select></td></tr>`).join('')}</tbody></table></div></div>`;
+      }
+      advBox.classList.remove('hidden');
+      advBox.innerHTML = aHtml;
+    } else {
+      advBox.classList.add('hidden');
+      advBox.innerHTML = '';
+    }
+  }
+
   const pubBar = document.getElementById('preview-publish-bar');
   const blocked = Boolean(res.preview.zeroKhvBlocked);
   pubBar.classList.toggle('hidden', blocked || !res.canPublish || !res.stageId);
@@ -2474,7 +2917,7 @@ function switchAdminTab(tab) {
 
 // ================= NAVIGATION & DATA LOADING =================
 function switchTab(tabId) {
-  if (tabId === 'process' && state.user?.isLeader) return;
+  if ((tabId === 'process' || tabId === 'reconcile') && state.user?.isLeader) return;
   if (tabId === 'demo' && !state.user?.isAdmin) return;
   state.activeTab = tabId;
   document.querySelectorAll('main > section').forEach((sec) => sec.classList.toggle('hidden', sec.id !== `tab-${tabId}`));
@@ -2525,19 +2968,35 @@ async function loadDatasetForYear(year) {
     : { decisions: [], rows: [], fiscalYear: year };
   state.khvDirty = false;
   state.c301 = data.c301_summary || [];
+  state.c302 = data.c302_rows || [];
   state.c205a = data.c205a_rows || [];
   state.dcRows = data.dc_rows || [];
   state.crossYearVouchers = data.cross_year_vouchers || [];
   state.f53 = data.f53_summary || [];
   state.sourceBreakdown = data.source_breakdown || {};
   state.advanceSummary = data.advance_summary || [];
+  state.advanceBaseline = data.advance_baseline || null;
+  state.advanceGroups = data.advance_groups || [];
+  state.advancePending = data.advance_pending || { missingHmTm: [], unmatchedYear: [], dcPending: [] };
+  state.advanceInvestorOverrides = data.advance_investor_overrides || {};
   state.cmpSources = { tabmis: data.tabmis || {}, thbc: data.thbc || {} };
+  state.tabmisUnitProject = data.tabmisUnitProject || {};
+  state.tabmisKbnn = data.tabmisKbnn || {};
+  state.tabmisOda = data.tabmisOda || {};
+  state.tabmisMeta = data.tabmisMeta || null;
   state.compareNotes = data.compareNotes || {};
   state.periodNotes = state.meta.period_notes || {};
   state.expandedCompare.clear();
   if (Array.isArray(data.snapshots) && data.snapshots.length) state.snapshots = data.snapshots;
   if (state.meta.report_date) state.reportDate = state.meta.report_date;
-  state.advRefDate = state.meta.advance_ref_date || `${year}-12-24`;
+  state.advRefDate = state.advanceBaseline?.refDate || state.meta.advance_ref_date || `${year}-12-07`;
+  const advRefEl = document.getElementById('adv-ref-date');
+  if (advRefEl) advRefEl.value = state.advRefDate;
+  const procAdvRefEl = document.getElementById('proc-adv-refdate');
+  if (procAdvRefEl) procAdvRefEl.value = state.advRefDate;
+  if ((state.activeTab === 'reconcile' || state.activeTab === 'process') && state.user?.isLeader) {
+    state.activeTab = 'dashboard';
+  }
   document.getElementById('coa-segments-grid').innerHTML = '';
   populateDashFilters();
   renderAudit(); // keeps Tab 4 badge count accurate on load
@@ -2655,7 +3114,7 @@ function bindEvents() {
     btn.addEventListener('click', () => {
       const p = btn.dataset.advPreset;
       const now = new Date();
-      if (p === 'base') state.advRefDate = state.meta.advance_ref_date || `${state.activeYear}-12-24`;
+      if (p === 'base') state.advRefDate = state.advanceBaseline?.refDate || state.meta.advance_ref_date || `${state.activeYear}-12-07`;
       else if (p === 'today') state.advRefDate = now.toISOString().slice(0, 10);
       else if (p === 'qend') {
         const qm = Math.ceil((now.getMonth() + 1) / 3) * 3;
@@ -2666,34 +3125,163 @@ function bindEvents() {
       renderAdvances();
     })
   );
-  ['adv-bucket', 'adv-flt-hm', 'adv-flt-ndkt', 'adv-search', 'adv-only-9251'].forEach((id) => { document.getElementById(id).addEventListener('input', renderAdvances); document.getElementById(id).addEventListener('change', renderAdvances); });
+  ['adv-bucket', 'adv-flt-hm', 'adv-flt-ndkt', 'adv-search', 'adv-only-9251', 'adv-show-zero', 'adv-show-source'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', renderAdvances);
+    el.addEventListener('change', renderAdvances);
+  });
   document.getElementById('adv-reset').addEventListener('click', () => {
     document.getElementById('adv-bucket').value = 'ALL'; document.getElementById('adv-flt-hm').value = '';
     document.getElementById('adv-flt-ndkt').value = ''; document.getElementById('adv-search').value = '';
     document.getElementById('adv-only-9251').checked = false;
-    state.advRefDate = state.meta.advance_ref_date || `${state.activeYear}-12-24`;
+    const sz = document.getElementById('adv-show-zero'); if (sz) sz.checked = false;
+    const ss = document.getElementById('adv-show-source'); if (ss) ss.checked = false;
+    state.advRefDate = state.advanceBaseline?.refDate || state.meta.advance_ref_date || `${state.activeYear}-12-07`;
     document.getElementById('adv-ref-date').value = state.advRefDate;
     renderAdvances();
   });
+  document.getElementById('btn-adv-purge-open')?.addEventListener('click', () => {
+    const panel = document.getElementById('adv-purge-panel');
+    const body = document.getElementById('adv-purge-body');
+    if (!panel || !body) return;
+    const cands = getPurgeCandidatesLocal();
+    if (!cands.length) { showToast('Không có dự án nào hết số dư ≥ 365 ngày.', 'warn'); return; }
+    body.innerHTML = `<div class="table-wrap-sm"><table class="data-table"><thead><tr><th class="center" style="width:36px;">Chọn</th><th>Mã DA</th><th>Tên dự án</th><th class="center">Số nhóm</th><th class="center">Ngày về 0</th><th class="center">Số ngày</th></tr></thead><tbody>
+      ${cands.map((c) => `<tr><td class="center"><input type="checkbox" class="adv-purge-chk" value="${escapeHtml(c.maDA)}" checked /></td><td class="mono">${escapeHtml(c.maDA)}</td><td>${escapeHtml(c.tenDA)}</td><td class="center">${c.groupCount}</td><td class="center tabular-nums">${escapeHtml(fmtDateVN(parseIsoOrVnDate(c.maxSettledAt)) || c.maxSettledAt)}</td><td class="center tabular-nums">${c.daysZero}</td></tr>`).join('')}
+    </tbody></table></div>`;
+    panel.classList.remove('hidden');
+  });
+  document.getElementById('btn-adv-purge-close')?.addEventListener('click', () => {
+    document.getElementById('adv-purge-panel')?.classList.add('hidden');
+  });
+  document.getElementById('btn-adv-purge-confirm')?.addEventListener('click', async () => {
+    const maDAs = Array.from(document.querySelectorAll('.adv-purge-chk:checked')).map((el) => el.value).filter(Boolean);
+    if (!maDAs.length) { showToast('Vui lòng tích chọn ít nhất 1 mã dự án.', 'warn'); return; }
+    const btn = document.getElementById('btn-adv-purge-confirm');
+    btn.disabled = true;
+    try {
+      const r = await apiFetch('/api/advances/purge', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fiscalYear: state.activeYear, maDAs }),
+      });
+      document.getElementById('adv-purge-panel')?.classList.add('hidden');
+      await loadDatasetForYear(state.activeYear);
+      showToast(`Đã dọn ${r.purgedProjects?.length || maDAs.length} dự án = 0 ≥ 1 năm (đã sao lưu).`);
+    } catch (err) { showToast(err.message, 'error'); } finally { btn.disabled = false; }
+  });
+  document.getElementById('btn-adv-resolve-submit')?.addEventListener('click', async () => {
+    const manualHmMap = {};
+    const crossYearChoices = {};
+    const dcDecisions = {};
+    const dismissIds = [];
+    document.querySelectorAll('.adv-res-hm').forEach((el) => { if (el.value.trim()) manualHmMap[el.dataset.id] = el.value.trim(); });
+    document.querySelectorAll('.adv-res-year').forEach((el) => { if (el.value) crossYearChoices[el.dataset.id] = el.value; });
+    document.querySelectorAll('.adv-res-dc').forEach((el) => { if (el.value) dcDecisions[el.dataset.id] = el.value; });
+    document.querySelectorAll('.adv-res-dismiss:checked').forEach((el) => { if (el.dataset.id) dismissIds.push(el.dataset.id); });
+    if (!Object.keys(manualHmMap).length && !Object.keys(crossYearChoices).length && !Object.keys(dcDecisions).length && !dismissIds.length) {
+      showToast('Chưa có lựa chọn nào để áp dụng.', 'warn');
+      return;
+    }
+    const btn = document.getElementById('btn-adv-resolve-submit');
+    btn.disabled = true;
+    try {
+      const r = await apiFetch('/api/advances/resolve', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fiscalYear: state.activeYear, manualHmMap, crossYearChoices, dcDecisions, dismissIds }),
+      });
+      await loadDatasetForYear(state.activeYear);
+      showToast(`Đã xử lý chờ rà soát 3–6–9: +${r.preview?.appliedTu?.length || 0} TU / −${r.preview?.appliedHu?.length || 0} HU / −${r.preview?.appliedNt?.length || 0} NT / ${r.preview?.appliedDc?.length || 0} ĐC.`);
+    } catch (err) { showToast(err.message, 'error'); } finally { btn.disabled = false; }
+  });
   document.getElementById('btn-export-adv').addEventListener('click', exportAdvancesWorkbook);
 
-  // Tab 4 Compare & Export
+  // Tab 4 Compare & Export (exact integer VND)
   ['cmp-filter', 'cmp-search'].forEach((id) => { document.getElementById(id).addEventListener('input', renderCompare); document.getElementById(id).addEventListener('change', renderCompare); });
   document.getElementById('btn-export-cmp').addEventListener('click', () => {
-    const tm = state.cmpSources.tabmis || {}, th = state.cmpSources.thbc || {};
-    const f = (v) => Number(toDisplay(v).toFixed(2));
-    const aoa = [['STT', 'Đơn vị', 'Mã DA', 'Tên dự án', 'Tabmis KHV', 'Tabmis GN', 'ĐTKB KHV', 'ĐTKB GN', 'THBC KHV', 'THBC GN', 'Lệch ĐTKB−Tabmis', 'Lệch ĐTKB−THBC', 'Giải trình']];
+    const isAdmin = Boolean(state.user?.isAdmin);
+    const tm = isAdmin ? (state.cmpSources.tabmis || {}) : {};
+    const th = state.cmpSources.thbc || {};
+    const rnd = (v) => Math.round(Number(v) || 0);
+    const hdr = isAdmin
+      ? ['STT', 'Đơn vị', 'Mã DA', 'Tên dự án', '1813/1466 (đ)', '1713/1416 (đ)', 'PS TU (đ)', '8211/8956 (đ)', 'Tabmis Tổng GN (đ)', 'CKC (*) (đ)', 'ĐTKB KHV (đ)', 'ĐTKB GN (đ)', 'THBC KHV (đ)', 'THBC GN (đ)', 'Lệch ĐTKB−TM (đ)', 'Lệch ĐTKB−TH (đ)', 'Trạng thái', 'Phân loại', 'Giải trình']
+      : ['STT', 'Đơn vị', 'Mã DA', 'Tên dự án', 'ĐTKB KHV (đ)', 'ĐTKB GN (đ)', 'THBC KHV (đ)', 'THBC GN (đ)', 'Lệch ĐTKB−TH (đ)', 'Giải trình'];
+    const aoa = [hdr];
     getScopedProjects().forEach((p, i) => {
-      const t = p.code && tm[p.code] ? tm[p.code] : null, h = p.code && th[p.code] ? th[p.code] : null;
-      const dKhv = p.khv25 + p.khv26, dTt = p.tt25 + pTt26Adj(p);
-      aoa.push([i + 1, TREASURY_UNIT_NAMES[p.unit || 'nv1'] || p.unit, p.code || '', p.name, t ? f(t.khv || 0) : '', t ? f(t.tt || 0) : '', f(dKhv), f(dTt), h ? f(h.khv || 0) : '', h ? f(h.tt || 0) : '', t ? f(dTt - (t.tt || 0)) : '', h ? f(dTt - (h.tt || 0)) : '', (p.code && state.compareNotes[p.code]?.text) || '']);
+      const code = p.code || '';
+      const dKhvVnd = rnd((p.khv25 + p.khv26) * 1e6);
+      const dTtVnd = rnd((p.tt25 + pTt26Adj(p)) * 1e6);
+      const h = code && th[code] ? th[code] : null;
+      const hKhvVnd = h ? rnd((h.khv || 0) * 1e6) : '';
+      const hTtVnd = h ? rnd((h.tt || 0) * 1e6) : '';
+      const thCls = h ? classifyVarianceLocal(dTtVnd, hTtVnd, 0, '') : null;
+      const note = code ? state.compareNotes[code] : null;
+      if (isAdmin) {
+        const t = getTabmisForProjectRow(p, tm);
+        const v = t?.vnd || null;
+        const aPrev = t ? rnd((v?.a1813 || 0) + (v?.a1466 || 0)) : '';
+        const aCur = t ? rnd((v?.a1713 || 0) + (v?.a1416 || 0)) : '';
+        const psTu = t ? rnd((v?.newAdvDom || 0) + (v?.newAdvOda || 0)) : '';
+        const aPay = t ? rnd((v?.a8211 || 0) + (v?.a8956 || 0)) : '';
+        const tTot = t ? (v ? rnd(v.totalTt) : rnd((t.tt || 0) * 1e6)) : '';
+        const tCkc = t ? (v ? rnd(v.ckc) : rnd((t.ckc || 0) * 1e6)) : '';
+        const tmCls = t ? classifyVarianceLocal(dTtVnd, tTot, tCkc, note?.category || '') : null;
+        aoa.push([i + 1, TREASURY_UNIT_NAMES[p.unit || 'nv1'] || p.unit, code, p.name, aPrev, aCur, psTu, aPay, tTot, tCkc, dKhvVnd, dTtVnd, hKhvVnd, hTtVnd, tmCls ? tmCls.diffVnd : '', thCls ? thCls.diffVnd : '', tmCls ? tmCls.label : (thCls ? thCls.label : 'Chờ nguồn'), note?.category || (tmCls?.suggestedCategory || ''), note?.text || '']);
+      } else {
+        aoa.push([i + 1, TREASURY_UNIT_NAMES[p.unit || 'nv1'] || p.unit, code, p.name, dKhvVnd, dTtVnd, hKhvVnd, hTtVnd, thCls ? thCls.diffVnd : '', note?.text || '']);
+      }
     });
-    exportMultiSheetExcel([{
-      name: 'So_sanh', rows: aoa, headerRows: [0],
-      centerCols: [0, 1, 2], moneyCols: [4, 5, 6, 7, 8, 9, 10, 11], intMoney: false,
-      colWidths: [6, 13, 12, 44, 14, 14, 14, 14, 14, 14, 15, 15, 28], freezeRow: 1, landscape: true,
-    }], `BCVDT_So_sanh_${state.activeYear}.xlsx`);
-    showToast('Đã xuất bảng so sánh đa nguồn (.xlsx)!');
+    const sheets = [
+      isAdmin
+        ? { name: 'So_sanh', rows: aoa, headerRows: [0], centerCols: [0, 1, 2, 16, 17], moneyCols: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], intMoney: true, colWidths: [6, 13, 12, 42, 15, 15, 15, 15, 16, 14, 15, 15, 15, 15, 16, 16, 16, 10, 28], freezeRow: 1, landscape: true }
+        : { name: 'So_sanh', rows: aoa, headerRows: [0], centerCols: [0, 1, 2], moneyCols: [4, 5, 6, 7, 8], intMoney: true, colWidths: [6, 13, 12, 42, 15, 15, 15, 15, 16, 28], freezeRow: 1, landscape: true },
+    ];
+    if (isAdmin) {
+      const odaRows = [['Đơn vị', 'Mã DA', 'Nguồn', '1466 (đ)', '1416 (đ)', '8956 (đ)', 'Tổng Tabmis (đ)', 'GDN 9.5 (đ)', 'Chênh lệch GDN−TM (đ)', 'Trạng thái']];
+      const gdnMap = new Map();
+      for (const r of state.f53 || []) {
+        const key = `${r.u || 'nv1'}|${String(r.c || '').trim()}|${String(r.t || '').replace(/^0+/, '')}`;
+        gdnMap.set(key, (gdnMap.get(key) || 0) + rnd((Number(r.a) || 0) * 1e6));
+      }
+      const odaMap = state.tabmisOda || {};
+      Array.from(new Set([...Object.keys(odaMap), ...gdnMap.keys()])).sort().forEach((k) => {
+        const tmO = odaMap[k];
+        const [unit, maDA, nguon] = k.split('|');
+        const v = tmO?.vnd || {};
+        const tmTot = rnd(v.totalOda);
+        const gdnVnd = gdnMap.get(k) || 0;
+        const cls = classifyVarianceLocal(gdnVnd, tmTot, 0, '');
+        odaRows.push([unit, maDA, nguon, rnd(v.a1466), rnd(v.a1416), rnd(v.a8956), tmTot, gdnVnd, cls.diffVnd, cls.label]);
+      });
+      sheets.push({ name: 'GDN_53_54', rows: odaRows, headerRows: [0], centerCols: [0, 1, 2, 9], moneyCols: [3, 4, 5, 6, 7, 8], intMoney: true, colWidths: [10, 12, 8, 16, 16, 16, 17, 17, 17, 18], freezeRow: 1, landscape: true });
+
+      const crossRows = [['Mã DA', 'Tên DA', 'Tabmis 1713 (2261) (đ)', 'Tabmis 1416 (2261) (đ)', 'CKC (*) (đ)', 'Sổ 3-6-9 NV1 (đ)', 'Chênh lệch 3-6-9−TM (đ)', 'Trạng thái', 'Ghi chú']];
+      const names = new Map();
+      (state.projects || []).forEach((p) => { if (p.code && p.name && !names.has(p.code)) names.set(p.code, p.name); });
+      const tmA = new Map(), advA = new Map();
+      Object.values(state.tabmisUnitProject || {}).forEach((up) => {
+        if ((up.unit || '') !== 'nv1' || !up.maDA) return;
+        const cur = tmA.get(up.maDA) || { a1713: 0, a1416: 0, ckc: 0 };
+        cur.a1713 += rnd(up.vnd?.a1713); cur.a1416 += rnd(up.vnd?.a1416); cur.ckc += rnd(up.vnd?.ckc);
+        tmA.set(up.maDA, cur);
+      });
+      ((state.advanceGroups?.length ? state.advanceGroups : state.advanceSummary) || []).forEach((g) => {
+        if ((g.unit || 'nv1') !== 'nv1' || !g.maDA) return;
+        if (g.tenDA && !names.has(g.maDA)) names.set(g.maDA, g.tenDA);
+        advA.set(g.maDA, (advA.get(g.maDA) || 0) + rnd(g.du));
+      });
+      Array.from(new Set([...tmA.keys(), ...advA.keys()])).sort().forEach((code) => {
+        const t = tmA.get(code) || { a1713: 0, a1416: 0, ckc: 0 };
+        const du = advA.get(code) || 0;
+        const tmTot = t.a1713 + t.a1416;
+        if (!tmTot && !du && !t.ckc) return;
+        const cls = classifyVarianceLocal(du, tmTot, t.ckc, state.compareNotes[code]?.category || '');
+        crossRows.push([code, names.get(code) || '', t.a1713, t.a1416, t.ckc, du, cls.diffVnd, cls.label, state.compareNotes[code]?.text || '']);
+      });
+      sheets.push({ name: 'Cheo_Tam_Ung_1713', rows: crossRows, headerRows: [0], centerCols: [0, 7], moneyCols: [2, 3, 4, 5, 6], intMoney: true, colWidths: [12, 40, 17, 17, 15, 17, 18, 18, 28], freezeRow: 1, landscape: true });
+    }
+    exportMultiSheetExcel(sheets, `BCVDT_So_sanh_${state.activeYear}.xlsx`);
+    showToast(`Đã xuất bảng so sánh chính xác (Đồng) — ${sheets.length} sheet!`);
   });
   document.getElementById('rec-manual-search').addEventListener('input', renderAudit);
 
@@ -2714,6 +3302,8 @@ function bindEvents() {
   document.getElementById('btn-cancel-preview').addEventListener('click', () => {
     state.stagedPreview = null;
     document.getElementById('proc-preview-panel').classList.add('hidden');
+    const ab = document.getElementById('preview-adv-box');
+    if (ab) { ab.classList.add('hidden'); ab.innerHTML = ''; }
   });
   document.getElementById('btn-publish-staged').addEventListener('click', async () => {
     if (!state.stagedPreview?.stageId) return;
@@ -2729,6 +3319,10 @@ function bindEvents() {
     };
     document.querySelectorAll('.khv-diff-choice').forEach((el) => { khvResolutions.investorChoice[el.dataset.code] = el.value; });
     document.querySelectorAll('.khv-miss-code').forEach((el) => { if (el.value.trim()) khvResolutions.missingCodeMap[el.dataset.row] = el.value.trim(); });
+    const advanceResolutions = { manualHmMap: {}, crossYearChoices: {}, dcDecisions: {} };
+    document.querySelectorAll('.prev-adv-hm').forEach((el) => { if (el.value.trim()) advanceResolutions.manualHmMap[el.dataset.id] = el.value.trim(); });
+    document.querySelectorAll('.prev-adv-year').forEach((el) => { if (el.value) advanceResolutions.crossYearChoices[el.dataset.id] = el.value; });
+    document.querySelectorAll('.prev-adv-dc').forEach((el) => { if (el.value) advanceResolutions.dcDecisions[el.dataset.id] = el.value; });
     const btn = document.getElementById('btn-publish-staged');
     btn.disabled = true; btn.textContent = 'Đang ghi nhận & sao lưu…';
     try {
@@ -2739,10 +3333,13 @@ function bindEvents() {
           reportDate: document.getElementById('pub-report-date').value.trim() || state.reportDate,
           note: document.getElementById('pub-note').value.trim(),
           khvResolutions,
+          advanceResolutions,
         }),
       });
       state.stagedPreview = null;
       document.getElementById('proc-preview-panel').classList.add('hidden');
+      const ab = document.getElementById('preview-adv-box');
+      if (ab) { ab.classList.add('hidden'); ab.innerHTML = ''; }
       await loadDatasetForYear(state.activeYear);
       appendLog(`✅ PUBLISH thành công: ${r.summary}`);
       showToast(`Đã ghi nhận dữ liệu vào niên độ ${state.activeYear} (đã tạo bản sao lưu tự động)!`);
@@ -2807,7 +3404,7 @@ function bindEvents() {
   });
   document.getElementById('btn-adv-apply').addEventListener('click', async () => {
     const r = await runMultiFileUpload('proc-adv-file', '/api/process/advances', 'proc-log', false, {
-      singleField: 'file', refDate: document.getElementById('proc-adv-refdate').value || `${state.activeYear}-12-24`,
+      singleField: 'file', refDate: document.getElementById('proc-adv-refdate').value || `${state.activeYear}-12-07`,
     });
     if (r) { appendLog(`Dư tạm ứng 3-6-9: xem trước ${r.count} nhóm.`); showUploadPreview(r); }
   });

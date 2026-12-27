@@ -107,7 +107,7 @@
           <button data-tab="dashboard" class="tab-btn active" type="button">1. Tổng quan</button>
           <button data-tab="reports" class="tab-btn" type="button">2. Báo cáo giải ngân</button>
           <button data-tab="advances" class="tab-btn" type="button">3. Dư tạm ứng (3–6–9)</button>
-          <button data-tab="reconcile" class="tab-btn" type="button">
+          <button id="nav-tab-reconcile" data-tab="reconcile" class="tab-btn" type="button">
             4. Đối chiếu &amp; So sánh
             <span id="badge-issues" class="tab-badge">0</span>
           </button>
@@ -431,21 +431,23 @@
         <div class="card section-stack" style="gap:12px;">
           <div class="row-between">
             <div>
-              <strong>Phân tích Tuổi nợ Dư tạm ứng (Mốc 3 – 6 – 9 tháng)</strong>
-              <div class="text-muted" style="font-size:11.5px;">Tính lại tuổi nợ theo thời gian thực từ ngày chứng từ gốc (Cột E), tách KHV năm hiện hành &amp; các năm trước, cảnh báo NDKT 9251.</div>
+              <strong>Phân tích Tuổi nợ Dư tạm ứng (Mốc 3 – 6 – 9 tháng · NV1)</strong>
+              <div class="text-muted" style="font-size:11.5px;">Giữ nguyên mốc gốc <code>v6</code> (<code>PHAN_LOAI_DU</code> + <code>TH</code>), tự động cộng/trừ theo <code>ĐTKB 9.6</code> (theo <code>Ngày CT</code> cột E) và tách năm hiện hành / năm trước.</div>
             </div>
-            <div class="row-wrap">
+            <div class="row-wrap" style="gap:8px;">
+              <button id="btn-adv-purge-open" class="btn btn-amber hidden" type="button">🧹 Dọn DA = 0 (≥ 1 năm)</button>
               <button id="btn-export-adv" class="btn btn-teal" type="button">⬇ Xuất Excel (2 sheet)</button>
             </div>
           </div>
 
-          <div class="row-between" style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;padding:10px 12px;">
-            <div class="row-wrap">
+          <div class="row-between" style="background:#f0fdfa;border:1px solid #99f6e4;border-radius:10px;padding:10px 12px;gap:8px;flex-wrap:wrap;">
+            <div class="row-wrap" style="gap:8px;">
               <label class="row-wrap" style="font-size:12px;font-weight:700;color:#115e59;">
                 <span>Ngày chốt tuổi nợ:</span>
-                <input id="adv-ref-date" type="date" value="2026-12-24" class="inp inp-sm" style="width:145px;" />
+                <input id="adv-ref-date" type="date" value="2026-12-07" class="inp inp-sm" style="width:145px;" />
               </label>
-              <span id="adv-ref-status" class="pill pill-teal">Tính theo thời gian thực</span>
+              <span id="adv-ref-status" class="pill pill-teal">Mốc gốc</span>
+              <span id="adv-baseline-pill" class="pill pill-slate">Mốc gốc v6</span>
             </div>
             <div class="row-wrap">
               <button data-adv-preset="base" class="btn-xs" type="button">Mốc gốc</button>
@@ -473,17 +475,41 @@
             </div>
             <div>
               <label class="field-lbl">Lọc Mã NDKT (L)</label>
-              <input id="adv-flt-ndkt" type="text" placeholder="Vd: 9251, 9201..." class="inp" />
+              <input id="adv-flt-ndkt" type="text" placeholder="Vd: 9251, 9301..." class="inp" />
             </div>
             <div>
               <label class="field-lbl">Tìm nhanh (Mã DA, Tên DA, CĐT)</label>
               <input id="adv-search" type="text" placeholder="Nhập từ khóa..." class="inp" />
             </div>
-            <div style="display:flex;flex-direction:column;justify-content:flex-end;gap:6px;">
+            <div style="display:flex;flex-direction:column;justify-content:flex-end;gap:4px;">
               <label class="chk-lbl text-amber"><input type="checkbox" id="adv-only-9251" /><span>Chỉ xem NDKT 9251</span></label>
-              <button id="adv-reset" class="btn-link" type="button">↺ Xóa bộ lọc</button>
+              <label class="chk-lbl"><input type="checkbox" id="adv-show-zero" /><span>Hiện mục đã hết dư (= 0)</span></label>
+              <label class="chk-lbl"><input type="checkbox" id="adv-show-source" /><span>Hiện Nguồn vốn</span></label>
+              <button id="adv-reset" class="btn-link" type="button" style="text-align:left;">↺ Xóa bộ lọc</button>
             </div>
           </div>
+        </div>
+
+        <div id="adv-purge-panel" class="card-flush card-amber hidden">
+          <div class="card-head card-head-amber">
+            <strong>Dự án đủ điều kiện xóa (cả Mã DA 7 số = 0 suốt ≥ 365 ngày)</strong>
+            <div class="row-wrap" style="gap:6px;">
+              <button id="btn-adv-purge-confirm" class="btn btn-rose btn-sm" type="button">Xác nhận xóa (có backup)</button>
+              <button id="btn-adv-purge-close" class="btn-xs" type="button">Đóng</button>
+            </div>
+          </div>
+          <div id="adv-purge-body" style="padding:10px 14px;font-size:12px;"></div>
+        </div>
+
+        <div id="adv-pending-card" class="card-flush card-indigo hidden">
+          <div class="card-head" style="background:#eef2ff;color:#312e81;">
+            <strong>Rà soát chứng từ chờ xử lý (thiếu HM-TM / lệch Năm KHV / DC)</strong>
+            <div class="row-wrap" style="gap:6px;">
+              <span id="adv-pending-badge" class="pill pill-indigo">0 mục</span>
+              <button id="btn-adv-resolve-submit" class="btn btn-indigo btn-sm" type="button">Áp dụng xử lý</button>
+            </div>
+          </div>
+          <div id="adv-pending-body" style="padding:10px 14px;"></div>
         </div>
 
         <div class="grid grid-5">
@@ -534,22 +560,22 @@
 
         <div class="card-flush">
           <div class="card-head">
-            <strong>Bảng phân loại tuổi nợ dư tạm ứng (ĐVT: <span class="unit-lbl">Triệu đồng</span>)</strong>
+            <strong>Bảng phân loại tuổi nợ &amp; theo dõi giảm trừ dư tạm ứng (ĐVT: <span class="unit-lbl">Triệu đồng</span>)</strong>
             <span id="adv-filtered-count" class="text-muted" style="font-weight:600;"></span>
           </div>
           <div class="table-wrap">
             <table class="data-table">
               <thead>
                 <tr>
-                  <th rowspan="2">Mã DA</th>
-                  <th rowspan="2" style="min-width:200px;">Tên dự án</th>
-                  <th rowspan="2" style="min-width:160px;">Chủ đầu tư</th>
-                  <th rowspan="2" style="min-width:120px;">HM-TM (I)</th>
-                  <th rowspan="2" class="center">Năm KHV</th>
+                  <th rowspan="2">Mã HĐ / HM-TM (I)</th>
+                  <th rowspan="2" style="min-width:190px;">Tên dự án</th>
+                  <th rowspan="2" style="min-width:170px;">Chủ đầu tư (sửa tay)</th>
                   <th rowspan="2" class="center">NDKT</th>
-                  <th rowspan="2" class="center">Nguồn</th>
+                  <th rowspan="2" class="center adv-src-col hidden">Nguồn</th>
                   <th rowspan="2" class="center">Ngày BĐ</th>
-                  <th rowspan="2" class="num">Dư chưa TH</th>
+                  <th rowspan="2" class="num">Dư mốc gốc</th>
+                  <th colspan="4" class="center bg-sky-soft">Biến động sau mốc</th>
+                  <th rowspan="2" class="num">Dư hiện tại</th>
                   <th rowspan="2" class="num">&lt; 3T</th>
                   <th colspan="2" class="center bg-emerald-soft">3 – &lt; 6 tháng</th>
                   <th colspan="2" class="center bg-amber-soft">6 – &lt; 9 tháng</th>
@@ -558,6 +584,10 @@
                   <th rowspan="2">Cảnh báo</th>
                 </tr>
                 <tr>
+                  <th class="num bg-sky-soft">TU (+)</th>
+                  <th class="num bg-sky-soft">HU (−)</th>
+                  <th class="num bg-sky-soft">NT (−)</th>
+                  <th class="num bg-sky-soft">ĐC (±)</th>
                   <th class="num bg-emerald-soft">Năm nay</th>
                   <th class="num bg-emerald-soft">Năm trước</th>
                   <th class="num bg-amber-soft">Năm nay</th>
@@ -582,10 +612,14 @@
         </div>
 
         <div id="rec-panel-compare" class="section-stack">
+          <div id="tabmis-admin-banner" class="alert-banner hidden" style="background:#f0f9ff;border-color:#7dd3fc;color:#0c4a6e;">
+            <span id="tabmis-admin-summary-text">Chế độ Quản trị viên: Đối chiếu kế toán chính xác tới <strong>0 đ</strong> (Tabmis là sổ cái gốc; CKC chưa vào sổ cái tách riêng). Lãnh đạo không thấy bảng cảnh báo này.</span>
+          </div>
+
           <div class="grid grid-3">
             <div class="card card-sky">
-              <div class="row-between"><strong>Số Tabmis</strong><span id="cmp-badge-tabmis" class="pill pill-amber">Chờ bổ sung đủ file</span></div>
-              <div id="cmp-stat-tabmis" class="kpi-sub">Chưa nạp bộ file đầy đủ — có thể tải lên tại Tab 5.</div>
+              <div class="row-between"><strong>Số Tabmis (Sổ cái gốc)</strong><span id="cmp-badge-tabmis" class="pill pill-amber">Chờ bổ sung đủ file</span></div>
+              <div id="cmp-stat-tabmis" class="kpi-sub">Chỉ Quản trị viên xem chi tiết 6 TK Tabmis.</div>
             </div>
             <div class="card card-teal bg-teal-soft">
               <div class="row-between"><strong>Số ĐTKB</strong><span class="pill pill-emerald">Đã đồng bộ</span></div>
@@ -601,8 +635,10 @@
             <div class="row-wrap">
               <select id="cmp-filter" class="sel inp-sm">
                 <option value="ALL">Hiển thị: Tất cả dự án</option>
-                <option value="DIFF">Chỉ dòng có sai lệch (≠ 0)</option>
-                <option value="OK">Chỉ dòng khớp 100%</option>
+                <option value="UNEXPLAINED">Chưa giải trình (&gt; 1.000 đ)</option>
+                <option value="ROUNDING">Lệch nhỏ (≤ 1.000 đ — ≠ 0 đ)</option>
+                <option value="DIFF">Tất cả dòng có sai lệch (≠ 0 đ)</option>
+                <option value="OK">Khớp tuyệt đối (0 đ)</option>
               </select>
               <input id="cmp-search" type="text" placeholder="Tìm mã / tên dự án / CĐT..." class="inp inp-sm" style="width:230px;" />
             </div>
@@ -614,25 +650,86 @@
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th rowspan="2" class="center" style="width:36px;"></th>
-                    <th rowspan="2" class="center" style="width:40px;">STT</th>
+                    <th rowspan="2" class="center" style="width:32px;"></th>
+                    <th rowspan="2" class="center" style="width:36px;">STT</th>
                     <th rowspan="2">Mã DA</th>
-                    <th rowspan="2" style="min-width:220px;">Tên dự án</th>
-                    <th colspan="2" class="center bg-sky-soft">Số Tabmis</th>
+                    <th rowspan="2" style="min-width:200px;">Tên dự án</th>
+                    <th colspan="6" class="center bg-sky-soft tabmis-admin-col">Số Tabmis 6 TK (Sổ cái gốc)</th>
                     <th colspan="2" class="center bg-teal-soft">Số ĐTKB</th>
                     <th colspan="2" class="center bg-amber-soft">Số THBC</th>
                     <th colspan="2" class="center bg-rose-soft">Chênh lệch GN</th>
-                    <th rowspan="2" class="center" style="width:84px;">Trạng thái</th>
-                    <th rowspan="2" style="min-width:190px;">Giải trình nguyên nhân lệch</th>
+                    <th rowspan="2" class="center" style="width:96px;">Trạng thái</th>
+                    <th rowspan="2" style="min-width:230px;">Phân loại (A–E) &amp; Giải trình</th>
                   </tr>
                   <tr>
-                    <th class="num bg-sky-soft">KHV</th><th class="num bg-sky-soft">GN</th>
+                    <th class="num bg-sky-soft tabmis-admin-col">1813/1466</th>
+                    <th class="num bg-sky-soft tabmis-admin-col">1713/1416</th>
+                    <th class="num bg-sky-soft tabmis-admin-col">PS TU</th>
+                    <th class="num bg-sky-soft tabmis-admin-col">8211/8956</th>
+                    <th class="num bg-sky-soft tabmis-admin-col">Tổng GN</th>
+                    <th class="num bg-sky-soft tabmis-admin-col">CKC (*)</th>
                     <th class="num bg-teal-soft">KHV</th><th class="num bg-teal-soft">GN</th>
                     <th class="num bg-amber-soft">KHV</th><th class="num bg-amber-soft">GN</th>
                     <th class="num bg-rose-soft">ĐTKB−TM</th><th class="num bg-rose-soft">ĐTKB−TH</th>
                   </tr>
                 </thead>
                 <tbody id="cmp-tbody"></tbody>
+              </table>
+            </div>
+            <div class="tabmis-admin-col" style="padding:8px 12px;font-size:11px;color:#475569;border-top:1px solid #e2e8f0;background:#f8fafc;">
+              (*) <strong>CKC (Cam kết chi)</strong> chưa nhập vào sổ cái — không cộng vào Tổng GN Tabmis. Ngưỡng khớp kế toán: <strong>0 đ</strong> (lệch ≤ 1.000 đ hiển thị vàng riêng để rà soát làm tròn). Phân loại: <strong>A</strong> CKC · <strong>B</strong> Lệch thời điểm · <strong>C</strong> Mã quy đổi · <strong>D</strong> Khác năm KHV/Cấp NS · <strong>E</strong> Chưa rõ.
+            </div>
+          </div>
+
+          <!-- Admin-only: GDN 9.5 vs Tabmis 1466/1416/8956 -->
+          <div id="tabmis-oda-card" class="card-flush hidden">
+            <div class="card-head" style="background:#f0f9ff;color:#0c4a6e;">
+              <strong>Đối chiếu Nguồn 53 / 54: Tabmis (1466 / 1416 / 8956) ↔ GDN 9.5</strong>
+              <span id="tabmis-oda-badge" class="pill pill-teal">0 mục</span>
+            </div>
+            <div class="table-wrap-sm">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th class="center">Đơn vị</th>
+                    <th>Mã DA</th>
+                    <th class="center">Nguồn</th>
+                    <th class="num">1466 (năm trước)</th>
+                    <th class="num">1416 (dư TU)</th>
+                    <th class="num">8956 (TT+HU)</th>
+                    <th class="num bg-sky-soft">Tổng Tabmis</th>
+                    <th class="num bg-teal-soft">GDN 9.5</th>
+                    <th class="num bg-rose-soft">Chênh lệch (GDN−TM)</th>
+                    <th class="center">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody id="tabmis-oda-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Admin-only: Cross-check Tabmis 1713+1416 vs 3-6-9 -->
+          <div id="tabmis-adv-cross-card" class="card-flush hidden">
+            <div class="card-head" style="background:#ecfeff;color:#115e59;">
+              <strong>Đối chiếu chéo Dư tạm ứng: Tabmis (1713 + 1416) ↔ Sổ Dư tạm ứng 3–6–9 (NV1 / KBNN 2261)</strong>
+              <span id="tabmis-adv-cross-badge" class="pill pill-teal">0 mã DA</span>
+            </div>
+            <div id="tabmis-adv-cross-summary" style="padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:12px;"></div>
+            <div class="table-wrap-sm">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Mã DA</th>
+                    <th>Tên dự án / Ghi chú mã quy đổi</th>
+                    <th class="num bg-sky-soft">Tabmis 1713 (2261)</th>
+                    <th class="num bg-sky-soft">Tabmis 1416 (2261)</th>
+                    <th class="num">CKC (*)</th>
+                    <th class="num bg-teal-soft">Sổ 3–6–9 (NV1)</th>
+                    <th class="num bg-rose-soft">Chênh lệch (3–6–9 − TM)</th>
+                    <th class="center">Trạng thái</th>
+                  </tr>
+                </thead>
+                <tbody id="tabmis-adv-cross-tbody"></tbody>
               </table>
             </div>
           </div>
@@ -738,6 +835,7 @@
             <div id="preview-warnings" class="section-stack" style="gap:6px;"></div>
             <div id="preview-diag-box" class="diag-box hidden"></div>
             <div id="preview-khv-diffs" class="section-stack hidden" style="gap:10px;"></div>
+            <div id="preview-adv-box" class="section-stack hidden" style="gap:10px;"></div>
             <div id="preview-publish-bar" class="row-between" style="border-top:1px solid #99f6e4;padding-top:10px;">
               <div class="row-wrap">
                 <label class="row-wrap" style="font-size:12px;"><span class="text-muted">Ngày số liệu:</span><input id="pub-report-date" type="text" placeholder="dd/mm/yyyy" class="inp inp-sm" style="width:110px;" /></label>
@@ -809,18 +907,18 @@
                   <button id="btn-thbc-apply" class="btn btn-amber" type="button">Xử lý &amp; Xem trước</button>
                 </div>
               </div>
-              <div id="proc-cmp-status" class="status-box">Tách 12 phân đoạn tài khoản Tabmis (1416/1466/1713/1813) kèm chi tiết nguồn và nạp đối chiếu THBC.</div>
+              <div id="proc-cmp-status" class="status-box">Tách 12 phân đoạn tài khoản Tabmis (1813/1713/8211 &amp; 1466/1416/8956, tách riêng CKC) kèm chi tiết nguồn và nạp đối chiếu THBC.</div>
             </div>
           </div>
 
           <div class="card row-between">
             <div>
-              <strong>5. Cập nhật nhanh Bảng Dư tạm ứng (3–6–9 tháng)</strong>
-              <div class="text-muted" style="font-size:11.5px;">Nạp file Excel chứa sheet <code>TU/C301</code>, <code>HU/C302</code>, <code>NT/C205a</code> để tính lại tuổi nợ kèm lịch sử từng đợt tạm ứng (lots).</div>
+              <strong>5. Nạp mốc gốc Dư tạm ứng (3–6–9 tháng · file v6)</strong>
+              <div class="text-muted" style="font-size:11.5px;">Nhận file <code>.xlsm / .xlsx</code> có sheet <code>TH</code> &amp; <code>PHAN_LOAI_DU</code> làm mốc gốc NV1 (hoặc mẫu cũ 3 sheet <code>TU/HU/NT</code>). Sau đó tự động cộng/trừ khi Publish ĐTKB (9.6).</div>
             </div>
             <div class="row-wrap">
-              <input type="date" id="proc-adv-refdate" value="2026-12-24" class="inp inp-sm" />
-              <input type="file" id="proc-adv-file" accept=".xlsx,.xls" class="inp inp-sm" style="max-width:220px;" />
+              <input type="date" id="proc-adv-refdate" value="2026-12-07" class="inp inp-sm" />
+              <input type="file" id="proc-adv-file" accept=".xlsx,.xlsm,.xls" class="inp inp-sm" style="max-width:220px;" />
               <button id="btn-adv-apply" class="btn btn-teal" type="button">Phân tích &amp; Xem trước</button>
             </div>
           </div>

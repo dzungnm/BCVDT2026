@@ -15,9 +15,15 @@ import {
   processTabmisFiles,
   processTHBCFile,
   processAdvancesWorkbook,
+  parseAdvancesV6Workbook,
+  applyDtkbToAdvances,
+  computePurgeEligibility,
+  deriveAdvanceSummaryFromGroups,
   processKHVFile,
   rebuildProjectsFromLedger,
   fmtDateVN,
+  fmtDateISO,
+  cleanText,
 } from './lib/processors.js';
 import { buildEncryptedOfflineHtml } from './lib/offline-builder.js';
 
@@ -27,7 +33,7 @@ const PROJECT_ID = firebaseConfig.projectId;
 const DATABASE_ID = firebaseConfig.firestoreDatabaseId;
 const DEFAULT_ADMIN_EMAIL = 'dzungnguyen1703@gmail.com';
 const CHUNK_TYPES = ['meta', 'projects', 'vouchers', 'advances', 'compare'];
-const ALL_UNIT_IDS = ['nv1', 'gd1', 'gd2', 'gd4', 'gd5', 'gd6', 'gd7'];
+const ALL_UNIT_IDS = ['nv1', 'gd1', 'gd2', 'gd3', 'gd4', 'gd5', 'gd6', 'gd7'];
 const ALL_UPLOAD_TYPES = ['khv', 'dtkb', 'gdn', 'advances', 'tabmis', 'thbc'];
 const MAX_BACKUPS_PER_YEAR = 5;
 const STAGE_TTL_MS = 30 * 60 * 1000;
@@ -357,19 +363,49 @@ function recomputeSourceBreakdown(projects, c301, scopeUnit = 'nv1') {
 }
 
 export function scopeDatasetForUser(merged, user) {
-  if (!user || user.isAdmin || user.isLeader || user.isAggregator || (user.units || []).includes('ALL')) {
+  const isAdmin = Boolean(user?.isAdmin);
+  const isLeader = Boolean(user?.isLeader);
+
+  if (!user || isAdmin) {
     return merged;
   }
+
+  // Mục 8.3: Chi tiết đối chiếu Tabmis (6 tài khoản, CKC, GDN 9.5, 3-6-9 chéo) CHỈ hiển thị cho Admin.
+  const baseSanitized = {
+    ...merged,
+    tabmis: {},
+    tabmisUnitProject: undefined,
+    tabmisKbnn: undefined,
+    tabmisOda: undefined,
+    tabmisMeta: undefined,
+  };
+
+  if (isLeader) {
+    return {
+      ...baseSanitized,
+      compareNotes: {},
+      cross_year_vouchers: [],
+      advance_pending: undefined,
+      advance_audit_events: undefined,
+    };
+  }
+
+  if (user.isAggregator || (user.units || []).includes('ALL')) {
+    return baseSanitized;
+  }
+
   const allowed = new Set(user.units || []);
   const allowNv1 = allowed.has('nv1');
   const projects = (merged.projects || []).filter((p) => allowed.has(p.unit || 'nv1'));
   const allowedCodes = new Set(projects.map((p) => p.code).filter(Boolean));
   const c301 = (merged.c301_summary || []).filter((v) => allowed.has(v.u || 'nv1'));
+  const c302 = (merged.c302_rows || []).filter((v) => allowed.has(v.u || 'nv1'));
   const c205a = (merged.c205a_rows || []).filter((v) => allowed.has(v.u || 'nv1'));
   const dcRows = (merged.dc_rows || []).filter((v) => allowed.has(v.u || 'nv1'));
   const crossYearVouchers = (merged.cross_year_vouchers || []).filter((v) => allowed.has(v.u || 'nv1'));
   const f53 = (merged.f53_summary || []).filter((v) => allowed.has(v.u || 'nv1'));
   const advances = (merged.advance_summary || []).filter((a) => allowed.has(a.unit || 'nv1'));
+  const advanceGroups = (merged.advance_groups || []).filter((g) => allowed.has(g.unit || 'nv1'));
   const khvRows = allowNv1 ? (merged.khv_rows || []) : [];
   const khvLedger = allowNv1 ? (merged.khv_ledger || null) : null;
 
@@ -381,28 +417,30 @@ export function scopeDatasetForUser(merged, user) {
     return out;
   };
 
-  const baseUnits = merged.meta?.units || [
+  const baseUnits = merged.meta?.units?.length ? merged.meta.units : [
     { id: 'nv1', label: 'KV VII - NV1' },
-    { id: 'ALL', label: 'Toàn Khu vực VII (NV1 + 6 PGD)' },
+    { id: 'ALL', label: 'Toàn Khu vực VII (NV1 + các PGD)' },
     ...ALL_UNIT_IDS.filter((u) => u !== 'nv1').map((u) => ({ id: u, label: UNIT_LABELS[u] || u.toUpperCase() })),
   ];
   const visibleUnits = baseUnits.filter((u) => (u.id === 'ALL' ? allowed.size > 1 : allowed.has(u.id)));
   const investorsOrder = (merged.investors_order || []).filter((inv) => projects.some((p) => p.investor === inv));
 
   return {
-    ...merged,
+    ...baseSanitized,
     meta: { ...(merged.meta || {}), units: visibleUnits },
     investors_order: investorsOrder,
     projects,
     khv_rows: khvRows,
     khv_ledger: khvLedger,
     c301_summary: c301,
+    c302_rows: c302,
     c205a_rows: c205a,
     dc_rows: dcRows,
     cross_year_vouchers: crossYearVouchers,
     f53_summary: f53,
     advance_summary: advances,
-    tabmis: filterMapByCode(merged.tabmis),
+    advance_groups: advanceGroups,
+    advance_pending: undefined,
     thbc: filterMapByCode(merged.thbc),
     compareNotes: filterMapByCode(merged.compareNotes),
     source_breakdown: recomputeSourceBreakdown(projects, c301, allowNv1 ? 'nv1' : 'ALL'),
@@ -424,13 +462,38 @@ async function loadYearChunks(year) {
   return parsed;
 }
 
+async function loadAuxAdvances(year) {
+  const doc = await fsGet('fiscalDatasets', `${year}_advances_aux`);
+  if (!doc) return { dedupKeys: [], tuCount: 0, huCount: 0, ntCount: 0, c1713RefTotal: 0 };
+  try { return JSON.parse(doc.payload || '{}'); } catch (_e) { return { dedupKeys: [] }; }
+}
+
+async function saveAuxAdvances(year, auxObj, actorEmail) {
+  await fsSet('fiscalDatasets', `${year}_advances_aux`, {
+    fiscalYear: Number(year),
+    chunkType: 'advances_aux',
+    updatedAt: new Date().toISOString(),
+    updatedBy: actorEmail,
+    payload: JSON.stringify(auxObj || { dedupKeys: [] }),
+  });
+}
+
 function mergeChunks(chunks) {
   return {
     ...(chunks.meta || {}),
     ...(chunks.projects || {}),
     ...(chunks.vouchers || {}),
-    ...(chunks.advances || {}),
+    advance_summary: chunks.advances?.advance_summary || [],
+    advance_baseline: chunks.advances?.baseline || null,
+    advance_groups: chunks.advances?.groups || [],
+    advance_pending: chunks.advances?.pendingReview || { missingHmTm: [], unmatchedYear: [], dcPending: [] },
+    advance_investor_overrides: chunks.advances?.investorOverrides || {},
+    advance_audit_events: chunks.advances?.auditEvents || [],
     tabmis: chunks.compare?.tabmis || {},
+    tabmisUnitProject: chunks.compare?.tabmisUnitProject || {},
+    tabmisKbnn: chunks.compare?.tabmisKbnn || {},
+    tabmisOda: chunks.compare?.tabmisOda || {},
+    tabmisMeta: chunks.compare?.tabmisMeta || null,
     thbc: chunks.compare?.thbc || {},
     compareNotes: chunks.compare?.notes || {},
   };
@@ -723,6 +786,11 @@ export function createAppServer() {
         const year = Number(body.fiscalYear);
         const code = String(body.projectCode || '').trim();
         const text = String(body.text || '').trim().slice(0, 600);
+        const rawCat = String(body.category || '').trim().toUpperCase();
+        const category = ['A', 'B', 'C', 'D', 'E'].includes(rawCat) ? rawCat : '';
+        if (category && !user.isAdmin) {
+          return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được gắn phân loại sai lệch Tabmis.' });
+        }
         if (!year || !code) return sendJson(req, res, 400, { error: 'Thiếu niên độ hoặc mã dự án.' });
         const chunks = await loadYearChunks(year);
         if (!chunks) return sendJson(req, res, 404, { error: `Không tìm thấy niên độ ${year}.` });
@@ -732,14 +800,23 @@ export function createAppServer() {
             return sendJson(req, res, 403, { error: 'Bạn chỉ được ghi chú giải trình cho dự án thuộc đơn vị được phân công.' });
           }
         }
-        const entry = { text, updatedAt: new Date().toISOString(), updatedBy: user.email, unit: proj?.unit || 'nv1' };
+        const entry = {
+          text,
+          category: user.isAdmin ? category : (chunks.compare.notes?.[code]?.category || ''),
+          updatedAt: new Date().toISOString(),
+          updatedBy: user.email,
+          unit: proj?.unit || 'nv1',
+        };
         if (!chunks.compare.notes) chunks.compare.notes = {};
-        if (text) chunks.compare.notes[code] = entry;
+        if (text || entry.category) chunks.compare.notes[code] = entry;
         else delete chunks.compare.notes[code];
         await fsSet('fiscalDatasets', `${year}_compare`, {
           fiscalYear: year, chunkType: 'compare', updatedAt: entry.updatedAt, updatedBy: user.email, payload: JSON.stringify(chunks.compare),
         });
-        await logAudit({ action: 'UPDATE_COMPARE_NOTE', actorEmail: user.email, actorRole: user.role, fiscalYear: year, target: code, summary: text || '(Đã xóa ghi chú)' });
+        await logAudit({
+          action: 'UPDATE_COMPARE_NOTE', actorEmail: user.email, actorRole: user.role, fiscalYear: year, target: code,
+          summary: `${entry.category ? `[Loại ${entry.category}] ` : ''}${text || '(Đã xóa ghi chú)'}`,
+        });
         return sendJson(req, res, 200, { ok: true, note: entry });
       }
 
@@ -797,19 +874,26 @@ export function createAppServer() {
         if (!Number.isInteger(year) || year < 2020 || year > 2100) return sendJson(req, res, 400, { error: 'Niên độ không hợp lệ.' });
         if (await fsGet('fiscalDatasets', `${year}_meta`)) return sendJson(req, res, 409, { error: `Niên độ ${year} đã tồn tại.` });
 
-        // Carry forward open advances continuously from previous fiscal year (keeping exact original lots!)
+        // Carry forward open advances continuously from previous fiscal year (keeping exact original lots & manual investor overrides!)
         const prevChunks = await loadYearChunks(year - 1);
+        const prevAux = await loadAuxAdvances(year - 1);
         const refNewYear = `${year}-01-01`;
-        const carriedAdvances = [];
-        for (const a of prevChunks?.advances?.advance_summary || []) {
-          if ((a.du || 0) <= 0.01) continue;
-          const lots = Array.isArray(a.lots) && a.lots.length ? a.lots : [[a.ngayBD || `${year - 1}-12-31`, a.du]];
-          const aging = computeAdvanceAgingFromLots(lots, a.namKHV, refNewYear, year);
-          if (aging.du > 0.01) {
-            carriedAdvances.push({ ...a, lots, ...aging });
+        const prevGroups = Array.isArray(prevChunks?.advances?.groups) ? prevChunks.advances.groups : [];
+        const investorOverrides = { ...(prevChunks?.advances?.investorOverrides || {}) };
+        let carriedAdvances = [];
+        let carriedGroups = [];
+        if (prevGroups.length) {
+          carriedGroups = prevGroups.map((g) => ({ ...g }));
+          carriedAdvances = deriveAdvanceSummaryFromGroups(carriedGroups, refNewYear, year);
+        } else {
+          for (const a of prevChunks?.advances?.advance_summary || []) {
+            if ((a.du || 0) <= 0.01) continue;
+            const lots = Array.isArray(a.lots) && a.lots.length ? a.lots : [[a.ngayBD || `${year - 1}-12-31`, a.du]];
+            const aging = computeAdvanceAgingFromLots(lots, a.namKHV, refNewYear, year);
+            if (aging.du > 0.01) carriedAdvances.push({ ...a, lots, ...aging });
           }
+          carriedAdvances.sort((a, b) => b.du - a.du);
         }
-        carriedAdvances.sort((a, b) => b.du - a.du);
 
         const empty = {
           meta: {
@@ -824,9 +908,10 @@ export function createAppServer() {
               last_uploads: {},
               units: [
                 { id: 'nv1', label: 'KV VII - NV1' },
-                { id: 'ALL', label: 'Toàn Khu vực VII (NV1 + 6 PGD)' },
-                { id: 'gd1', label: 'PGD số 1' }, { id: 'gd2', label: 'PGD số 2' }, { id: 'gd4', label: 'PGD số 4' },
-                { id: 'gd5', label: 'PGD số 5' }, { id: 'gd6', label: 'PGD số 6' }, { id: 'gd7', label: 'PGD số 7' },
+                { id: 'ALL', label: 'Toàn Khu vực VII (NV1 + 7 PGD)' },
+                { id: 'gd1', label: 'PGD số 1' }, { id: 'gd2', label: 'PGD số 2' }, { id: 'gd3', label: 'PGD số 3' },
+                { id: 'gd4', label: 'PGD số 4' }, { id: 'gd5', label: 'PGD số 5' }, { id: 'gd6', label: 'PGD số 6' },
+                { id: 'gd7', label: 'PGD số 7' },
               ],
               tabmis_status: 'pending_full_files',
               thbc_status: 'pending_full_files',
@@ -841,11 +926,19 @@ export function createAppServer() {
             source_breakdown: { xdcb: 0, ht: 0, dat: 0, xoso: 0, duphong: 0, oda: 0, vaylai: 0, other: 0, ctmtqg: 0 },
           },
           projects: { projects: [], khv_rows: [] },
-          vouchers: { c301_summary: [], c205a_rows: [], dc_rows: [], cross_year_vouchers: [], f53_summary: [] },
-          advances: { advance_summary: carriedAdvances },
-          compare: { tabmis: {}, thbc: {}, notes: {} },
+          vouchers: { c301_summary: [], c302_rows: [], c205a_rows: [], dc_rows: [], cross_year_vouchers: [], f53_summary: [] },
+          advances: {
+            baseline: prevChunks?.advances?.baseline || null,
+            groups: carriedGroups,
+            pendingReview: { missingHmTm: [], unmatchedYear: [], dcPending: [] },
+            investorOverrides,
+            auditEvents: [],
+            advance_summary: carriedAdvances,
+          },
+          compare: { tabmis: {}, tabmisUnitProject: {}, tabmisKbnn: {}, tabmisOda: {}, tabmisMeta: null, thbc: {}, notes: {} },
         };
         await saveYearChunks(year, empty, user.email);
+        if (prevAux?.dedupKeys?.length) await saveAuxAdvances(year, prevAux, user.email);
         await logAudit({
           action: 'CREATE_YEAR', actorEmail: user.email, actorRole: user.role, fiscalYear: year, target: `fiscalDatasets/${year}`,
           summary: `Khởi tạo niên độ ${year} (chuyển tiếp ${carriedAdvances.length} nhóm tạm ứng còn dư từ ${year - 1})`,
@@ -940,6 +1033,36 @@ export function createAppServer() {
           const units = Object.keys(result.byUnitStats || {});
           const crossYearC205a = (result.c205aRows || []).filter((r) => r.y && String(r.y) !== String(fiscalYear));
           const crossYearDC = (result.dcRows || []).filter((r) => r.y && String(r.y) !== String(fiscalYear));
+
+          // Preview incremental impact on Dư tạm ứng (3-6-9) for NV1 without mutating state
+          let advancePreview = null;
+          const curChunks = await loadYearChunks(fiscalYear);
+          if (curChunks?.advances?.groups?.length) {
+            const aux = await loadAuxAdvances(fiscalYear);
+            const codeToInv = {};
+            for (const pj of curChunks?.projects?.projects || []) if (pj.code && pj.investor) codeToInv[pj.code] = pj.investor;
+            const advRun = applyDtkbToAdvances(curChunks.advances, result.advanceVouchers || [], {
+              fiscalYear,
+              cutoffDate: curChunks.advances.baseline?.maxVoucherDate || '2026-12-04',
+              codeToInvestor: codeToInv,
+              auxDedupKeys: aux.dedupKeys || [],
+              trackedUnits: ['nv1'],
+            });
+            advancePreview = {
+              cutoffDate: curChunks.advances.baseline?.maxVoucherDate || '2026-12-04',
+              appliedTuCount: advRun.preview.appliedTu.length,
+              appliedTuVnd: advRun.preview.appliedTu.reduce((s, x) => s + x.amtVnd, 0),
+              appliedHuCount: advRun.preview.appliedHu.length,
+              appliedHuVnd: advRun.preview.appliedHu.reduce((s, x) => s + x.amtVnd, 0),
+              appliedNtCount: advRun.preview.appliedNt.length,
+              appliedNtVnd: advRun.preview.appliedNt.reduce((s, x) => s + x.amtVnd, 0),
+              skippedDuplicates: advRun.preview.skippedDuplicates,
+              missingHmTm: advRun.preview.missingHmTm,
+              unmatchedYear: advRun.preview.unmatchedYear,
+              dcPending: advRun.preview.dcPending,
+            };
+          }
+
           const preview = {
             type: 'dtkb', title: 'Chứng từ ĐTKB (9.6 — Tách sheet động)', fiscalYear,
             metrics: [
@@ -949,17 +1072,30 @@ export function createAppServer() {
               { label: 'Tổng tiền C301 (Trđ)', value: Number(result.totalAmountMillion.toFixed(2)) },
               { label: 'Khác năm KHV (tách riêng)', value: `${crossYearC205a.length} C205a / ${crossYearDC.length} DC` },
               { label: 'Đơn vị', value: units.map((u) => UNIT_LABELS[u] || u).join(', ') },
+              ...(advancePreview ? [{ label: 'Cập nhật Dư TU NV1', value: `+${advancePreview.appliedTuCount} TU / −${advancePreview.appliedHuCount} HU / −${advancePreview.appliedNtCount} NT (chờ duyệt: ${advancePreview.missingHmTm.length + advancePreview.unmatchedYear.length + advancePreview.dcPending.length})` }] : []),
             ],
             warnings: [
               ...(result.totalRows === 0 ? ['Không đọc được dòng chứng từ nào — kiểm tra lại mẫu file 9.6.'] : []),
               ...((crossYearC205a.length || crossYearDC.length) ? [`Có ${crossYearC205a.length + crossYearDC.length} nhóm chứng từ C205a/DC khác năm KHV ${fiscalYear} — sẽ tách vào mục rà soát để chốt logic trước khi cộng/trừ.`] : []),
+              ...(advancePreview?.missingHmTm?.length ? [`Phát hiện ${advancePreview.missingHmTm.length} chứng từ tạm ứng/hoàn ứng thiếu mã HM-TM (Cột I) — vui lòng chọn/gõ mã bổ sung bên dưới trước khi Publish.`] : []),
+              ...(advancePreview?.unmatchedYear?.length ? [`Phát hiện ${advancePreview.unmatchedYear.length} chứng từ HU/NT lệch hoặc thiếu số dư cùng Năm KHV — sẽ đưa vào danh sách rà soát.`] : []),
+              ...(advancePreview?.dcPending?.length ? [`Phát hiện ${advancePreview.dcPending.length} chứng từ DC liên quan tạm ứng — vui lòng chọn hướng xử lý (Tăng/Giảm/Giữ dấu/Bỏ qua).`] : []),
             ],
+            advancePreview,
           };
           const canPub = canUserUpload(user, 'dtkb');
           const stageId = canPub ? stageUpload({
             type: 'dtkb', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '),
             preview,
-            data: { c301Summary: result.c301Summary, c205aRows: result.c205aRows, dcRows: result.dcRows || [], budgetLevelStats: result.budgetLevelStats || {}, units },
+            data: {
+              c301Summary: result.c301Summary,
+              c302Summary: result.c302Summary || [],
+              c205aRows: result.c205aRows,
+              dcRows: result.dcRows || [],
+              advanceVouchers: result.advanceVouchers || [],
+              budgetLevelStats: result.budgetLevelStats || {},
+              units,
+            },
           }) : null;
           return sendJson(req, res, 200, {
             sheetStats: result.sheetStats, totalRows: result.totalRows,
@@ -982,18 +1118,42 @@ export function createAppServer() {
           const list = files.files || [];
           if (!list.length) return sendJson(req, res, 400, { error: 'Chưa chọn file Tabmis.' });
           const result = processTabmisFiles(list);
+          const unmappedKbnn = Object.values(result.byKbnnSummary || {}).filter((x) => x.unit === 'unknown').map((x) => x.kbnn);
           const preview = {
-            type: 'tabmis', title: 'Đối chiếu Tabmis (.tsv / .xlsx)', fiscalYear,
+            type: 'tabmis', title: 'Đối chiếu Tabmis 6 TK (1813/1713/8211 & 1466/1416/8956)', fiscalYear,
             metrics: [
               { label: 'Dòng đọc được', value: result.totalRows },
               { label: 'Dòng có số dư/phát sinh', value: result.nonZeroRows },
               { label: 'Mã dự án duy nhất', value: result.projectCount },
-              { label: 'Tổng dự toán / Thực tế (Trđ)', value: `${result.totalKhvMillion.toLocaleString('vi-VN')} / ${result.totalTtMillion.toLocaleString('vi-VN')}` },
+              { label: 'Tổng GN thực tế (Trđ)', value: Number(result.totalTtMillion.toFixed(2)).toLocaleString('vi-VN') },
+              { label: 'Cam kết chi chưa vào sổ cái (Trđ)', value: Number((result.ckcTotalMillion || 0).toFixed(2)).toLocaleString('vi-VN') },
+              { label: 'Số mã KBNN phát hiện', value: Object.keys(result.byKbnnSummary || {}).length },
             ],
-            warnings: ['Mỗi lần ghi nhận sẽ cập nhật lại nguồn đối chiếu Tabmis của niên độ hiện hành.'],
+            warnings: [
+              'Công thức chuẩn hóa: Phát sinh TU năm nay = 1713 − |1813| và 1416 − |1466|; Tổng GN = 8211 + (1713 − |1813|) + 8956 + (1416 − |1466|). CKC tách riêng, không cộng vào sổ cái.',
+              ...(unmappedKbnn.length ? [`Phát hiện mã KBNN chưa cấu hình đơn vị: ${unmappedKbnn.join(', ')}.`] : []),
+            ],
           };
           const canPub = canUserUpload(user, 'tabmis');
-          const stageId = canPub ? stageUpload({ type: 'tabmis', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '), preview, data: { byProject: result.byProject } }) : null;
+          const stageId = canPub ? stageUpload({
+            type: 'tabmis', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '),
+            preview,
+            data: {
+              byProject: result.byProject,
+              byUnitProject: result.byUnitProject,
+              byKbnnSummary: result.byKbnnSummary,
+              odaByProject: result.odaByProject,
+              tabmisMeta: {
+                totalRows: result.totalRows,
+                nonZeroRows: result.nonZeroRows,
+                totalKhvVnd: result.totalKhvVnd,
+                totalTtVnd: result.totalTtVnd,
+                ckcTotalVnd: result.ckcTotalVnd,
+                files: list.map((f) => f.originalname),
+                updatedAt: new Date().toISOString(),
+              },
+            },
+          }) : null;
           return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: canPub });
         }
 
@@ -1021,23 +1181,53 @@ export function createAppServer() {
           if (user.isAggregator && !canUserUpload(user, 'advances')) return sendJson(req, res, 403, { error: 'Tài khoản Tổng hợp chưa được cấp quyền nạp file Dư tạm ứng.' });
           const f = (files.file || files.files || [])[0];
           if (!f) return sendJson(req, res, 400, { error: 'Chưa chọn file Excel Dư tạm ứng.' });
-          const refDate = fields.refDate || `${fiscalYear}-12-24`;
           const curChunks = await loadYearChunks(fiscalYear);
           const codeToInv = {};
           for (const pj of curChunks?.projects?.projects || []) if (pj.code && pj.investor) codeToInv[pj.code] = pj.investor;
-          const result = processAdvancesWorkbook(f, refDate, fiscalYear, codeToInv);
-          const preview = {
-            type: 'advances', title: `Dư tạm ứng 3–6–9 (Ngày chốt ${refDate})`, fiscalYear,
-            metrics: [
-              { label: 'Số nhóm còn dư', value: result.count },
-              { label: 'Tổng dư (Trđ)', value: Number((result.totalDuVnd / 1e6).toFixed(1)) },
-              { label: 'Quá hạn ≥ 9T (Trđ)', value: Number((result.totalO9Vnd / 1e6).toFixed(1)) },
-            ],
-            warnings: result.count === 0 ? ['Không tìm thấy nhóm tạm ứng nào còn dư trong file.'] : [],
-          };
+          const existingOverrides = curChunks?.advances?.investorOverrides || {};
+
+          let stagedData = null;
+          let preview = null;
+          let respExtra = {};
+          try {
+            const v6 = parseAdvancesV6Workbook(f, { fiscalYear, codeToInvestor: codeToInv, investorOverrides: existingOverrides, unit: 'nv1' });
+            preview = {
+              type: 'advances',
+              title: `Mốc gốc Dư tạm ứng v6 (TH + PHAN_LOAI_DU — chốt ${v6.baseline.refDate})`,
+              fiscalYear,
+              metrics: [
+                { label: 'Số nhóm TH (còn dư / về 0)', value: `${v6.baseline.groupCount} (${v6.baseline.openGroupCount} / ${v6.baseline.zeroGroupCount})` },
+                { label: 'Tổng dư mốc gốc (Đồng)', value: v6.baseline.totalOpenVnd.toLocaleString('vi-VN') },
+                { label: 'Đối chiếu 1713-2 (Đồng)', value: v6.baseline.c1713RefTotal.toLocaleString('vi-VN') },
+                { label: 'Chứng từ phụ trợ (TU/HU/NT)', value: `${v6.aux.tuCount} / ${v6.aux.huCount} / ${v6.aux.ntCount}` },
+                { label: 'Mốc cắt ngày CT (Cột E)', value: v6.baseline.maxVoucherDate },
+              ],
+              warnings: [
+                ...(v6.baseline.c1713RefTotal && v6.baseline.c1713RefTotal !== v6.baseline.totalOpenVnd
+                  ? [`Cảnh báo: Tổng dư TH (${v6.baseline.totalOpenVnd.toLocaleString('vi-VN')} đ) lệch 1713-2 (${v6.baseline.c1713RefTotal.toLocaleString('vi-VN')} đ).`]
+                  : ['✓ Khớp chính xác 0 đ giữa TH, PHAN_LOAI_DU và 1713-2 (sẽ giữ làm mốc gốc theo dõi NV1).']),
+              ],
+            };
+            stagedData = { isV6: true, ...v6, refDate: v6.baseline.refDate };
+            respExtra = { count: v6.baseline.openGroupCount, isV6: true, baseline: v6.baseline };
+          } catch (_v6Err) {
+            const refDate = fields.refDate || `${fiscalYear}-12-24`;
+            const result = processAdvancesWorkbook(f, refDate, fiscalYear, codeToInv);
+            preview = {
+              type: 'advances', title: `Dư tạm ứng 3–6–9 (Ngày chốt ${refDate})`, fiscalYear,
+              metrics: [
+                { label: 'Số nhóm còn dư', value: result.count },
+                { label: 'Tổng dư (Trđ)', value: Number((result.totalDuVnd / 1e6).toFixed(1)) },
+                { label: 'Quá hạn ≥ 9T (Trđ)', value: Number((result.totalO9Vnd / 1e6).toFixed(1)) },
+              ],
+              warnings: result.count === 0 ? ['Không tìm thấy nhóm tạm ứng nào còn dư trong file.'] : ['File không có sheet TH & PHAN_LOAI_DU nên đang đọc theo mẫu cũ (3 sheet TU/HU/NT).'],
+            };
+            stagedData = { isV6: false, advanceSummary: result.advanceSummary, refDate };
+            respExtra = result;
+          }
           const canPub = canUserUpload(user, 'advances');
-          const stageId = canPub ? stageUpload({ type: 'advances', fiscalYear, actorEmail: user.email, filename: f.originalname, preview, data: { advanceSummary: result.advanceSummary, refDate } }) : null;
-          return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: canPub });
+          const stageId = canPub ? stageUpload({ type: 'advances', fiscalYear, actorEmail: user.email, filename: f.originalname, preview, data: stagedData }) : null;
+          return sendJson(req, res, 200, { ...respExtra, preview, stageId, canPublish: canPub });
         }
 
         if (p === '/api/process/khv') {
@@ -1131,11 +1321,13 @@ export function createAppServer() {
         } else if (staged.type === 'dtkb') {
           const uploadedUnits = new Set(staged.data.units || []);
           const keptC301 = (chunks.vouchers.c301_summary || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
+          const keptC302 = (chunks.vouchers.c302_rows || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
           const keptC205a = (chunks.vouchers.c205a_rows || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
           const keptDC = (chunks.vouchers.dc_rows || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
           const keptCross = (chunks.vouchers.cross_year_vouchers || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
 
           chunks.vouchers.c301_summary = [...keptC301, ...(staged.data.c301Summary || [])];
+          chunks.vouchers.c302_rows = [...keptC302, ...(staged.data.c302Summary || [])];
           chunks.vouchers.c205a_rows = [...keptC205a, ...(staged.data.c205aRows || [])];
           chunks.vouchers.dc_rows = [...keptDC, ...(staged.data.dcRows || [])];
 
@@ -1180,7 +1372,6 @@ export function createAppServer() {
           for (const v of staged.data.c205aRows || []) {
             if (!v.c) continue;
             if (String(v.y) === String(year)) {
-              // C205a nộp trả cùng năm -> giảm trừ giải ngân cùng năm
               const rawAmt = Number(v.a) || 0;
               const signedDelta = rawAmt > 0 ? -rawAmt : rawAmt;
               applyAmt(ensureProj(v.u, v.c, v.n), signedDelta, v.y, classifySourceCode(v.s?.[9]) || 'other');
@@ -1211,25 +1402,79 @@ export function createAppServer() {
               note: '', src: g.src, unit: g.u, outsideKhv: g.u !== 'nv1',
             });
           }
+
+          // Auto-update NV1 Dư tạm ứng (3-6-9) from DTKB vouchers after baseline cutoff
+          let advNote = '';
+          if (chunks.advances?.groups?.length && Array.isArray(staged.data.advanceVouchers) && uploadedUnits.has('nv1')) {
+            const aux = await loadAuxAdvances(year);
+            const codeToInv = {};
+            for (const pj of chunks.projects.projects || []) if (pj.code && pj.investor) codeToInv[pj.code] = pj.investor;
+            const advRes = body.advanceResolutions || {};
+            const applied = applyDtkbToAdvances(chunks.advances, staged.data.advanceVouchers, {
+              fiscalYear: year,
+              cutoffDate: chunks.advances.baseline?.maxVoucherDate || '2026-12-04',
+              codeToInvestor: codeToInv,
+              manualHmMap: advRes.manualHmMap || {},
+              dcDecisions: advRes.dcDecisions || {},
+              crossYearChoices: advRes.crossYearChoices || {},
+              auxDedupKeys: aux.dedupKeys || [],
+              trackedUnits: ['nv1'],
+            });
+            chunks.advances = {
+              ...applied.nextState,
+              advance_summary: applied.nextState.advanceSummary,
+            };
+            delete chunks.advances.advanceSummary;
+            chunks.meta.meta.advance_group_count = chunks.advances.advance_summary.length;
+            await saveAuxAdvances(year, { ...aux, dedupKeys: applied.nextDedupKeys }, user.email);
+            const pCnt = applied.preview.missingHmTm.length + applied.preview.unmatchedYear.length + applied.preview.dcPending.length;
+            advNote = `; Dư TU NV1: +${applied.preview.appliedTu.length} TU, −${applied.preview.appliedHu.length} HU, −${applied.preview.appliedNt.length} NT, ${applied.preview.appliedDc.length} ĐC (${pCnt} chờ rà soát)`;
+          }
+
           chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary, 'nv1');
-          summaryText = `Publish DTKB (${staged.data.c301Summary.length} nhóm C301, tách ${newCrossYear.length} nhóm khác năm, đơn vị: ${[...uploadedUnits].join(',')})`;
+          summaryText = `Publish DTKB (${staged.data.c301Summary.length} nhóm C301, tách ${newCrossYear.length} nhóm khác năm, đơn vị: ${[...uploadedUnits].join(',')}${advNote})`;
           uploadMetaExtra = { c301Count: staged.data.c301Summary.length, crossYearCount: chunks.vouchers.cross_year_vouchers.length, target: `fiscalDatasets/${year}_vouchers` };
         } else if (staged.type === 'tabmis') {
-          chunks.compare.tabmis = { ...(chunks.compare.tabmis || {}), ...(staged.data.byProject || {}) };
+          chunks.compare.tabmis = staged.data.byProject || {};
+          chunks.compare.tabmisUnitProject = staged.data.byUnitProject || {};
+          chunks.compare.tabmisKbnn = staged.data.byKbnnSummary || {};
+          chunks.compare.tabmisOda = staged.data.odaByProject || {};
+          chunks.compare.tabmisMeta = staged.data.tabmisMeta || null;
           chunks.meta.meta.tabmis_status = 'loaded';
-          summaryText = `Publish Tabmis (${Object.keys(staged.data.byProject || {}).length} mã DA)`;
-          uploadMetaExtra = { projectCount: Object.keys(staged.data.byProject || {}).length, target: `fiscalDatasets/${year}_compare` };
+          summaryText = `Publish Tabmis 6 TK (${Object.keys(staged.data.byProject || {}).length} mã DA, ${Object.keys(staged.data.byKbnnSummary || {}).length} KBNN)`;
+          uploadMetaExtra = { projectCount: Object.keys(staged.data.byProject || {}).length, ckcTotalVnd: staged.data.tabmisMeta?.ckcTotalVnd || 0, target: `fiscalDatasets/${year}_compare` };
         } else if (staged.type === 'thbc') {
           chunks.compare.thbc = { ...(chunks.compare.thbc || {}), ...(staged.data.byProject || {}) };
           chunks.meta.meta.thbc_status = 'loaded';
           summaryText = `Publish THBC (${Object.keys(staged.data.byProject || {}).length} mã DA)`;
           uploadMetaExtra = { projectCount: Object.keys(staged.data.byProject || {}).length, target: `fiscalDatasets/${year}_compare` };
         } else if (staged.type === 'advances') {
-          chunks.advances.advance_summary = staged.data.advanceSummary || [];
-          chunks.meta.meta.advance_ref_date = staged.data.refDate || chunks.meta.meta.advance_ref_date;
-          chunks.meta.meta.advance_group_count = chunks.advances.advance_summary.length;
-          summaryText = `Publish Dư tạm ứng 3-6-9 (${chunks.advances.advance_summary.length} nhóm, mốc ${chunks.meta.meta.advance_ref_date})`;
-          uploadMetaExtra = { groupCount: chunks.advances.advance_summary.length, refDate: chunks.meta.meta.advance_ref_date, target: `fiscalDatasets/${year}_advances` };
+          if (staged.data.isV6) {
+            const investorOverrides = { ...(chunks.advances?.investorOverrides || {}) };
+            const groups = (staged.data.groups || []).map((g) => ({
+              ...g,
+              investor: investorOverrides[g.maDA] || g.investor,
+            }));
+            chunks.advances = {
+              baseline: staged.data.baseline,
+              groups,
+              pendingReview: { missingHmTm: [], unmatchedYear: [], dcPending: [] },
+              investorOverrides,
+              auditEvents: [{ ts: new Date().toISOString(), kind: 'BASELINE', soCT: staged.data.baseline.sourceFile, hmTm: `${staged.data.baseline.openGroupCount} nhóm còn dư`, maNDKT: '', amtVnd: staged.data.baseline.totalOpenVnd, ngayCT: staged.data.baseline.refDate }],
+              advance_summary: deriveAdvanceSummaryFromGroups(groups, staged.data.baseline.refDate, year),
+            };
+            await saveAuxAdvances(year, staged.data.aux || { dedupKeys: [] }, user.email);
+            chunks.meta.meta.advance_ref_date = staged.data.baseline.refDate;
+            chunks.meta.meta.advance_group_count = chunks.advances.advance_summary.length;
+            summaryText = `Publish mốc gốc Dư tạm ứng v6 (${staged.data.baseline.groupCount} nhóm, dư ${staged.data.baseline.totalOpenVnd.toLocaleString('vi-VN')} đ, chốt ${staged.data.baseline.refDate})`;
+            uploadMetaExtra = { groupCount: chunks.advances.advance_summary.length, refDate: staged.data.baseline.refDate, totalOpenVnd: staged.data.baseline.totalOpenVnd, target: `fiscalDatasets/${year}_advances` };
+          } else {
+            chunks.advances.advance_summary = staged.data.advanceSummary || [];
+            chunks.meta.meta.advance_ref_date = staged.data.refDate || chunks.meta.meta.advance_ref_date;
+            chunks.meta.meta.advance_group_count = chunks.advances.advance_summary.length;
+            summaryText = `Publish Dư tạm ứng 3-6-9 (${chunks.advances.advance_summary.length} nhóm, mốc ${chunks.meta.meta.advance_ref_date})`;
+            uploadMetaExtra = { groupCount: chunks.advances.advance_summary.length, refDate: chunks.meta.meta.advance_ref_date, target: `fiscalDatasets/${year}_advances` };
+          }
         } else if (staged.type === 'khv') {
           const resMap = body.khvResolutions || {};
           const invChoices = resMap.investorChoice || {};
@@ -1505,6 +1750,128 @@ export function createAppServer() {
           decisionCount: decisions.length,
           bySourceTotals: rb.bySourceTotals,
         });
+      }
+
+      // ---- Advances Manual CĐT, Review Queue Resolution & 1-Year Zero-Balance Purge ----
+      if (m === 'PUT' && p === '/api/advances/investor') {
+        if (!canUserUpload(user, 'advances')) {
+          return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên hoặc Tổng hợp (quyền Dư tạm ứng) mới được nhập Chủ đầu tư thủ công.' });
+        }
+        const body = JSON.parse((await readBodyBuffer(req, 1024 * 64)).toString('utf8') || '{}');
+        const year = Number(body.fiscalYear || 2026);
+        const maDA = cleanText(body.maDA);
+        const investor = String(body.investor || '').trim().slice(0, 250);
+        if (!year || !maDA) return sendJson(req, res, 400, { error: 'Thiếu niên độ hoặc mã dự án.' });
+        const chunks = await loadYearChunks(year);
+        if (!chunks) return sendJson(req, res, 404, { error: `Không tìm thấy niên độ ${year}.` });
+        chunks.advances.investorOverrides = chunks.advances.investorOverrides || {};
+        if (investor) chunks.advances.investorOverrides[maDA] = investor;
+        else delete chunks.advances.investorOverrides[maDA];
+        const fallbackInv = (chunks.projects?.projects || []).find((x) => x.code === maDA && x.investor)?.investor || 'Chưa xác định CĐT';
+        const finalInv = investor || fallbackInv;
+        for (const g of chunks.advances.groups || []) {
+          if (String(g.maDA) === maDA) g.investor = finalInv;
+        }
+        if (Array.isArray(chunks.advances.groups) && chunks.advances.groups.length) {
+          chunks.advances.advance_summary = deriveAdvanceSummaryFromGroups(
+            chunks.advances.groups, chunks.advances.baseline?.refDate || chunks.meta.meta.advance_ref_date || `${year}-12-07`, year
+          );
+        } else {
+          for (const a of chunks.advances.advance_summary || []) {
+            if (String(a.maDA) === maDA) a.investor = finalInv;
+          }
+        }
+        await fsSet('fiscalDatasets', `${year}_advances`, {
+          fiscalYear: year, chunkType: 'advances', updatedAt: new Date().toISOString(), updatedBy: user.email, payload: JSON.stringify(chunks.advances),
+        });
+        await logAudit({
+          action: 'UPDATE_ADVANCE_INVESTOR', actorEmail: user.email, actorRole: user.role, fiscalYear: year, target: maDA,
+          summary: investor ? `Cập nhật CĐT thủ công: ${investor}` : 'Xóa ghi đè CĐT thủ công',
+        });
+        return sendJson(req, res, 200, { ok: true, maDA, investor: finalInv, investorOverrides: chunks.advances.investorOverrides });
+      }
+
+      if (m === 'POST' && p === '/api/advances/resolve') {
+        if (!canUserUpload(user, 'advances')) {
+          return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên hoặc Tổng hợp (quyền Dư tạm ứng) mới được xử lý chứng từ tạm ứng chờ duyệt.' });
+        }
+        const body = JSON.parse((await readBodyBuffer(req, 1024 * 256)).toString('utf8') || '{}');
+        const year = Number(body.fiscalYear || 2026);
+        const chunks = await loadYearChunks(year);
+        if (!chunks) return sendJson(req, res, 404, { error: `Không tìm thấy niên độ ${year}.` });
+        const pending = chunks.advances.pendingReview || { missingHmTm: [], unmatchedYear: [], dcPending: [] };
+        const dismissSet = new Set(Array.isArray(body.dismissIds) ? body.dismissIds : []);
+        const candidates = [
+          ...(pending.missingHmTm || []),
+          ...(pending.unmatchedYear || []),
+          ...(pending.dcPending || []),
+        ].filter((v) => !dismissSet.has(v.id));
+
+        const backupId = await createYearBackup(year, user.email, 'Trước xử lý danh sách rà soát Dư tạm ứng 3-6-9');
+        const aux = await loadAuxAdvances(year);
+        const codeToInv = {};
+        for (const pj of chunks.projects?.projects || []) if (pj.code && pj.investor) codeToInv[pj.code] = pj.investor;
+        const applied = applyDtkbToAdvances(chunks.advances, candidates, {
+          fiscalYear: year,
+          cutoffDate: chunks.advances.baseline?.maxVoucherDate || '2026-12-04',
+          codeToInvestor: codeToInv,
+          manualHmMap: body.manualHmMap || {},
+          dcDecisions: body.dcDecisions || {},
+          crossYearChoices: body.crossYearChoices || {},
+          auxDedupKeys: aux.dedupKeys || [],
+          trackedUnits: ['nv1'],
+        });
+        chunks.advances = { ...applied.nextState, advance_summary: applied.nextState.advanceSummary };
+        delete chunks.advances.advanceSummary;
+        chunks.meta.meta.advance_group_count = chunks.advances.advance_summary.length;
+        // Record dismissed IDs in dedupKeys so cumulative DTKB won't resurrect them unintentionally
+        const nextKeys = Array.from(new Set([...(applied.nextDedupKeys || []), ...dismissSet]));
+        await saveAuxAdvances(year, { ...aux, dedupKeys: nextKeys }, user.email);
+        await saveYearChunks(year, chunks, user.email);
+        await logAudit({
+          action: 'RESOLVE_ADVANCE_PENDING', actorEmail: user.email, actorRole: user.role, fiscalYear: year,
+          target: `fiscalDatasets/${year}_advances`,
+          summary: `Xử lý chờ rà soát 3-6-9: +${applied.preview.appliedTu.length} TU, −${applied.preview.appliedHu.length} HU, −${applied.preview.appliedNt.length} NT, ${applied.preview.appliedDc.length} ĐC, bỏ qua ${dismissSet.size} (backup: ${backupId || 'none'})`,
+        });
+        return sendJson(req, res, 200, { ok: true, backupId, pendingReview: chunks.advances.pendingReview, preview: applied.preview });
+      }
+
+      if (m === 'POST' && p === '/api/advances/purge') {
+        if (!user.isAdmin) {
+          return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được xác nhận xóa dự án đã hết số dư ≥ 1 năm.' });
+        }
+        const body = JSON.parse((await readBodyBuffer(req, 1024 * 64)).toString('utf8') || '{}');
+        const year = Number(body.fiscalYear || 2026);
+        const requested = new Set((Array.isArray(body.maDAs) ? body.maDAs : []).map((x) => cleanText(x)).filter(Boolean));
+        if (!requested.size) return sendJson(req, res, 400, { error: 'Chưa chọn mã dự án cần dọn dẹp.' });
+        const chunks = await loadYearChunks(year);
+        if (!chunks) return sendJson(req, res, 404, { error: `Không tìm thấy niên độ ${year}.` });
+        const todayIso = fmtDateISO(new Date());
+        const eligibleSet = new Set(
+          computePurgeEligibility(chunks.advances.groups || [], todayIso)
+            .filter((x) => x.eligible && requested.has(x.maDA))
+            .map((x) => x.maDA)
+        );
+        if (!eligibleSet.size) {
+          return sendJson(req, res, 400, { error: 'Không có mã dự án nào đủ điều kiện xóa (cả dự án = 0 suốt ≥ 365 ngày).' });
+        }
+        const backupId = await createYearBackup(year, user.email, `Trước dọn dẹp ${eligibleSet.size} dự án tạm ứng = 0 ≥ 1 năm`);
+        const beforeCount = (chunks.advances.groups || []).length;
+        chunks.advances.groups = (chunks.advances.groups || []).filter((g) => !eligibleSet.has(String(g.maDA || '')));
+        chunks.advances.auditEvents = [
+          { ts: new Date().toISOString(), kind: 'PURGE', soCT: `Dọn ${eligibleSet.size} DA`, hmTm: Array.from(eligibleSet).join(', '), maNDKT: '', amtVnd: 0, ngayCT: todayIso },
+          ...(chunks.advances.auditEvents || []),
+        ].slice(0, 200);
+        chunks.advances.advance_summary = deriveAdvanceSummaryFromGroups(
+          chunks.advances.groups, chunks.advances.baseline?.refDate || chunks.meta.meta.advance_ref_date || `${year}-12-07`, year
+        );
+        await saveYearChunks(year, chunks, user.email);
+        await logAudit({
+          action: 'PURGE_ZERO_ADVANCES', actorEmail: user.email, actorRole: user.role, fiscalYear: year,
+          target: Array.from(eligibleSet).join(','),
+          summary: `Xóa ${beforeCount - chunks.advances.groups.length} dòng thuộc ${eligibleSet.size} dự án = 0 ≥ 1 năm (backup: ${backupId || 'none'})`,
+        });
+        return sendJson(req, res, 200, { ok: true, backupId, purgedProjects: Array.from(eligibleSet), removedGroups: beforeCount - chunks.advances.groups.length });
       }
 
       return sendJson(req, res, 404, { error: 'Endpoint không tồn tại.' });
