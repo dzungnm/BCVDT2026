@@ -376,7 +376,9 @@ async function authenticateRequest(req) {
 // ================= DATA LOADING, SCOPING & BACKUPS =================
 function recomputeSourceBreakdown(projects, c301, scopeUnit = 'nv1') {
   const sb = { xdcb: 0, ht: 0, dat: 0, xoso: 0, duphong: 0, oda: 0, vaylai: 0, other: 0, ctmtqg: 0 };
-  const pList = scopeUnit === 'ALL' ? projects : projects.filter((p) => (p.unit || 'nv1') === scopeUnit);
+  const pList = scopeUnit === 'ALL'
+    ? projects
+    : projects.filter((p) => (p.unit || 'nv1') === scopeUnit || (scopeUnit === 'nv1' && Boolean(p.linkedFromKhvLedger)));
   const cList = scopeUnit === 'ALL' ? c301 : c301.filter((v) => (v.u || 'nv1') === scopeUnit);
   for (const p of pList) {
     for (const k of ['xdcb', 'ht', 'dat', 'xoso', 'duphong', 'oda', 'vaylai', 'other']) {
@@ -644,7 +646,7 @@ export function scopeDatasetForUser(merged, user) {
 
   const allowed = new Set(user.units || []);
   const allowNv1 = allowed.has('nv1');
-  const projects = (merged.projects || []).filter((p) => allowed.has(p.unit || 'nv1'));
+  const projects = (merged.projects || []).filter((p) => allowed.has(p.unit || 'nv1') || (allowNv1 && Boolean(p.linkedFromKhvLedger)));
   const allowedCodes = new Set(projects.map((p) => p.code).filter(Boolean));
   const c301 = (merged.c301_summary || []).filter((v) => allowed.has(v.u || 'nv1'));
   const c302 = (merged.c302_rows || []).filter((v) => allowed.has(v.u || 'nv1'));
@@ -1732,9 +1734,11 @@ export function createAppServer() {
                 .filter((d) => Math.abs(Number(r.amounts?.[d.id] || 0)) > 1e-9)
                 .map((d) => ({ qd: d.label, amt: Number(r.amounts[d.id]) })),
             }));
-            chunks.meta.investors_order = rb.investorsOrder;
-            chunks.meta.meta.nv1_project_count = rb.nv1Count;
-            chunks.meta.meta.investor_count = rb.investorsOrder.length;
+            const linkedPgdRows = vSync.projects.filter((p) => Boolean(p.linkedFromKhvLedger));
+            const mergedInvOrder = Array.from(new Set([...(rb.investorsOrder || []), ...linkedPgdRows.map((p) => p.investor).filter(Boolean)]));
+            chunks.meta.investors_order = mergedInvOrder;
+            chunks.meta.meta.nv1_project_count = rb.nv1Count + linkedPgdRows.length;
+            chunks.meta.meta.investor_count = mergedInvOrder.length;
             chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary, 'nv1');
             const totalKhvCur = Number(rb.totalKhv26.toFixed(2));
             const totalKhvKd = Number(rb.totalKhvKd.toFixed(2));
@@ -1930,9 +1934,11 @@ export function createAppServer() {
             .filter((d) => Math.abs(Number(r.amounts[d.id] || 0)) > 1e-9)
             .map((d) => ({ qd: d.label, amt: Number(r.amounts[d.id]) })),
         }));
-        chunks.meta.investors_order = rb.investorsOrder;
-        chunks.meta.meta.nv1_project_count = rb.nv1Count;
-        chunks.meta.meta.investor_count = rb.investorsOrder.length;
+        const linkedPgdRows = vSync.projects.filter((p) => Boolean(p.linkedFromKhvLedger));
+        const mergedInvOrder = Array.from(new Set([...(rb.investorsOrder || []), ...linkedPgdRows.map((p) => p.investor).filter(Boolean)]));
+        chunks.meta.investors_order = mergedInvOrder;
+        chunks.meta.meta.nv1_project_count = rb.nv1Count + linkedPgdRows.length;
+        chunks.meta.meta.investor_count = mergedInvOrder.length;
         chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary || [], 'nv1');
 
         const totalKhvCur = Number(rb.totalKhv26.toFixed(2));

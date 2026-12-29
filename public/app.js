@@ -391,7 +391,7 @@ async function persistWorkspace() {
 // ================= DATA SCOPING & CONSISTENT METRICS =================
 function getScopedProjects() {
   if (state.activeUnit === 'ALL') return state.projects;
-  return state.projects.filter((p) => (p.unit || 'nv1') === state.activeUnit);
+  return state.projects.filter((p) => (p.unit || 'nv1') === state.activeUnit || (state.activeUnit === 'nv1' && Boolean(p.linkedFromKhvLedger)));
 }
 function getScopedC301() {
   if (state.activeUnit === 'ALL') return state.c301;
@@ -1795,6 +1795,12 @@ function renderAudit() {
     if (Math.abs(m.khv) < 1e-9 && Math.abs(m.tt) > 1e-6) {
       zeroAlerts.push({ kind: 'KHV = 0 nhưng CÓ TT', name: p.name, code: p.code || '—', investor: p.investor, khv: m.khv, tt: m.tt, note: p.outsideKhv ? `Phát sinh ${p.unit.toUpperCase()} chưa gắn KHV` : 'Kiểm tra QĐ giao vốn / mã DA' });
     }
+  });
+  zeroAlerts.sort((a, b) => {
+    const ap = a.kind.includes('CÓ TT') ? 0 : 1;
+    const bp = b.kind.includes('CÓ TT') ? 0 : 1;
+    if (ap !== bp) return ap - bp;
+    return Math.abs(b.tt || 0) - Math.abs(a.tt || 0);
   });
   document.getElementById('rec-zero-badge').textContent = `${zeroAlerts.length} mục`;
   document.getElementById('rec-zero-tbody').innerHTML = zeroAlerts.map((a) => `<tr class="${a.kind.includes('CÓ TT') ? 'row-warn' : ''}"><td><span class="pill ${a.kind.includes('CÓ TT') ? 'pill-rose' : 'pill-amber'}">${escapeHtml(a.kind)}</span></td><td style="font-weight:600;">${escapeHtml(a.name)}</td><td class="mono">${escapeHtml(a.code)}</td><td>${escapeHtml(a.investor)}</td><td class="num">${fmtNum(a.khv)}</td><td class="num text-rose" style="font-weight:700;">${fmtNum(a.tt)}</td><td class="text-muted">${escapeHtml(a.note)}</td></tr>`).join('') || `<tr><td colspan="7" class="center text-muted" style="padding:16px;">Không có cảnh báo KHV = 0.</td></tr>`;

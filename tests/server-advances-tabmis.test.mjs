@@ -181,3 +181,21 @@ test('syncDisbursementsFromVouchers syncs newly coded KHV projects, preserves PG
   assert.ok(rDtkb.projects.some((p) => p.unit === 'nv1' && p.code === '220261001' && p.tt26 === 37080.87));
   assert.equal(rDtkb.projects.some((p) => p.code === '120251004'), false); // cap=1 excluded from Tab 1/2
 });
+
+test('scopeDatasetForUser keeps linkedFromKhvLedger PGD projects and investors visible for NV1 scope', () => {
+  const merged = {
+    meta: { fiscal_year: 2026, units: [{ id: 'nv1', label: 'NV1' }, { id: 'gd1', label: 'GD1' }, { id: 'ALL', label: 'ALL' }] },
+    investors_order: ['Ban GT', 'UBND xã Thành Công'],
+    projects: [
+      { unit: 'nv1', code: '8169865', name: 'Cầu Gia Bẩy', investor: 'Ban GT', khv26: 559800, tt26: 549041.82, src: { ht: 549041.82 } },
+      { unit: 'gd1', code: '8194062', name: 'TĐC Thành Công', investor: 'UBND xã Thành Công', khv26: 550, tt26: 550, src: { dat: 550 }, linkedFromKhvLedger: true },
+      { unit: 'gd1', code: '9999001', name: 'Riêng GD1', investor: 'UBND Khác', khv26: 0, tt26: 100, src: { xdcb: 100 } },
+    ],
+    c301_summary: [],
+    advance_summary: [],
+  };
+  const scoped = scopeDatasetForUser(merged, { isAdmin: false, isLeader: false, isAggregator: false, units: ['nv1'], allowedTabs: ['dashboard', 'reports'] });
+  assert.deepEqual(scoped.projects.map((p) => p.code), ['8169865', '8194062']);
+  assert.deepEqual(scoped.investors_order, ['Ban GT', 'UBND xã Thành Công']);
+  assert.equal(scoped.source_breakdown.dat, 550);
+});
