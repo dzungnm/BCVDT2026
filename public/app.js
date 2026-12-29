@@ -45,6 +45,42 @@ const UPLOAD_TYPE_META = [
   { key: 'tabmis', label: 'Tabmis' },
   { key: 'thbc', label: 'THBC' },
 ];
+const ALL_TAB_META = [
+  { key: 'dashboard', label: '1. Tổng quan' },
+  { key: 'reports', label: '2. Báo cáo GN' },
+  { key: 'advances', label: '3. Dư TU' },
+  { key: 'reconcile', label: '4. Đối chiếu' },
+  { key: 'docs', label: '5. Tra cứu VB' },
+  { key: 'process', label: '6. Xử lý & Nạp' },
+  { key: 'demo', label: '7. Demo Cấp 4' },
+];
+const ROLE_DEFAULT_TABS = {
+  admin: ALL_TAB_META.map((t) => t.key),
+  aggregator: ['dashboard', 'reports', 'advances', 'reconcile', 'docs', 'process'],
+  specialist: ['dashboard', 'reports', 'advances', 'reconcile', 'docs', 'process'],
+  leader: ['dashboard', 'reports', 'advances', 'docs'],
+};
+const DOCS_META = {
+  nd254: {
+    frameId: 'docs-frame-nd254',
+    url: '/docs/nd254-von-dau-tu.html',
+    label: 'NĐ 254/2025/NĐ-CP · Vốn đầu tư công',
+  },
+  nd347: {
+    frameId: 'docs-frame-nd347',
+    url: '/docs/nd347-tthc-kbnn.html',
+    label: 'NĐ 347/2025/NĐ-CP · TTHC lĩnh vực KBNN',
+  },
+};
+function canAccessTab(tabId) {
+  const u = state.user;
+  if (!u) return false;
+  if (u.isAdmin) return true;
+  if (Array.isArray(u.allowedTabs)) return u.allowedTabs.includes(tabId);
+  const defaults = ROLE_DEFAULT_TABS[u.role] || [];
+  const extras = Array.isArray(u.extraTabs) ? u.extraTabs : [];
+  return defaults.includes(tabId) || extras.includes(tabId);
+}
 function canUpload(type) {
   const u = state.user;
   if (!u) return false;
@@ -64,6 +100,7 @@ const state = {
   sumView: 'inv',
   hopView: 'kd',
   recSub: 'compare',
+  docsSub: 'nd254',
   procSub: 'tools',
   adminTab: 'users',
   deckOpen: false,
@@ -458,11 +495,10 @@ function applyRoleUI() {
   else { roleBadge.textContent = 'Chuyên viên'; roleBadge.classList.add('role-specialist'); }
 
   document.getElementById('btn-admin-modal').classList.toggle('hidden', !u.isAdmin || Boolean(OFFLINE));
-  document.getElementById('nav-tab-process').classList.toggle('hidden', u.isLeader);
-  const recNav = document.getElementById('nav-tab-reconcile');
-  if (recNav) recNav.classList.toggle('hidden', u.isLeader);
-  const demoNav = document.getElementById('nav-tab-demo');
-  if (demoNav) demoNav.classList.toggle('hidden', !u.isAdmin);
+  document.getElementById('nav-tab-process')?.classList.toggle('hidden', !canAccessTab('process'));
+  document.getElementById('nav-tab-reconcile')?.classList.toggle('hidden', !canAccessTab('reconcile'));
+  document.getElementById('nav-tab-docs')?.classList.toggle('hidden', !canAccessTab('docs'));
+  document.getElementById('nav-tab-demo')?.classList.toggle('hidden', !canAccessTab('demo'));
   document.getElementById('tabmis-admin-banner')?.classList.toggle('hidden', !u.isAdmin);
   document.getElementById('tabmis-oda-card')?.classList.toggle('hidden', !u.isAdmin);
   document.getElementById('tabmis-adv-cross-card')?.classList.toggle('hidden', !u.isAdmin);
@@ -1590,9 +1626,9 @@ function renderCompare() {
     ? 'Chi tiết 6 TK Tabmis và cảnh báo đối chiếu chỉ hiển thị cho Quản trị viên.'
     : (hasTm
       ? `Đã nạp ${Object.keys(tm).length} mã DA · CKC (*): ${fmtExactVnd(state.tabmisMeta?.ckcTotalVnd || 0)} · ĐTKB khớp 0 đ mới tính Khớp.`
-      : 'Chưa nạp bộ 6 file TSV Tabmis — có thể tải lên tại Tab 5.');
+      : 'Chưa nạp bộ 6 file TSV Tabmis — có thể tải lên tại Tab 6.');
   document.getElementById('cmp-badge-thbc').textContent = hasTh ? 'Đã nạp' : 'Chờ bổ sung file';
-  document.getElementById('cmp-stat-thbc').textContent = hasTh ? `Đã nạp ${Object.keys(th).length} mã dự án từ THBC.` : 'Chưa có file THBC — có thể tải lên tại Tab 5.';
+  document.getElementById('cmp-stat-thbc').textContent = hasTh ? `Đã nạp ${Object.keys(th).length} mã dự án từ THBC.` : 'Chưa có file THBC — có thể tải lên tại Tab 6.';
 
   let exactCnt = 0, roundCnt = 0, explainedCnt = 0, unexpCnt = 0;
   const rows = scoped.map((p, idx) => {
@@ -2661,6 +2697,21 @@ function printDeckA4Landscape() {
 }
 
 // ================= ADMIN CONSOLE =================
+function renderNewUserExtraTabs(role) {
+  const wrap = document.getElementById('rbac-new-extra-tabs-wrap');
+  const box = document.getElementById('rbac-new-extra-tabs-chips');
+  if (!wrap || !box) return;
+  if (role === 'admin') {
+    box.innerHTML = `<span class="pill pill-emerald">Admin mặc định mở đủ 7/7 tab</span>`;
+    return;
+  }
+  const defaults = ROLE_DEFAULT_TABS[role] || ROLE_DEFAULT_TABS.specialist;
+  const optional = ALL_TAB_META.filter((t) => !defaults.includes(t.key));
+  box.innerHTML = optional.length
+    ? optional.map((t) => `<label class="perm-chip"><input type="checkbox" class="rbac-new-extra-tab-chk" value="${t.key}" />${escapeHtml(t.label)}</label>`).join('')
+    : `<span class="text-muted" style="font-size:11px;">Không có tab bổ sung nào khác.</span>`;
+}
+
 function renderRbacTable() {
   const tbody = document.getElementById('rbac-tbody');
   tbody.innerHTML = state.rbacDraft.map((u, idx) => {
@@ -2668,15 +2719,28 @@ function renderRbacTable() {
     const perms = Array.isArray(u.allowedUploads) ? u.allowedUploads : (u.role === 'admin' ? UPLOAD_TYPE_META.map((m) => m.key) : []);
     let scopeCell = '';
     if (u.role === 'specialist') {
-      scopeCell = `<input type="text" class="inp inp-sm rbac-edit-units" data-idx="${idx}" value="${escapeHtml((u.units || []).join(','))}" style="width:120px;" />`;
+      scopeCell = `<input type="text" class="inp inp-sm rbac-edit-units" data-idx="${idx}" value="${escapeHtml((u.units || []).join(','))}" style="width:110px;" />`;
     } else if (u.role === 'aggregator') {
       scopeCell = `<div class="perm-chips">${UPLOAD_TYPE_META.map((m) => `<label class="perm-chip"><input type="checkbox" class="rbac-edit-upload" data-idx="${idx}" data-utype="${m.key}" ${perms.includes(m.key) ? 'checked' : ''} />${m.label}</label>`).join('')}</div>`;
     } else {
       scopeCell = `<span class="pill pill-slate">Toàn KV VII (ALL)</span>`;
     }
+
+    const defaults = ROLE_DEFAULT_TABS[u.role] || ROLE_DEFAULT_TABS.specialist;
+    const optionalTabs = ALL_TAB_META.filter((t) => !defaults.includes(t.key));
+    const extras = Array.isArray(u.extraTabs) ? u.extraTabs : [];
+    let tabsCell = '';
+    if (u.role === 'admin') {
+      tabsCell = `<span class="pill pill-emerald">Đủ 7/7 tab mặc định</span>`;
+    } else {
+      const defShort = defaults.map((k) => (ALL_TAB_META.find((t) => t.key === k)?.label || k).split('.')[0]).join(', ');
+      tabsCell = `<div class="rbac-default-note">Mặc định: Tab ${escapeHtml(defShort)}</div>` +
+        `<div class="perm-chips">${optionalTabs.map((t) => `<label class="perm-chip"><input type="checkbox" class="rbac-edit-extra-tab" data-idx="${idx}" data-tabkey="${t.key}" ${extras.includes(t.key) ? 'checked' : ''} />${escapeHtml(t.label)}</label>`).join('')}</div>`;
+    }
+
     return `<tr>
       <td class="mono">${escapeHtml(u.email)}</td>
-      <td><input type="text" class="inp inp-sm rbac-edit-name" data-idx="${idx}" value="${escapeHtml(u.name || '')}" style="width:130px;" /></td>
+      <td><input type="text" class="inp inp-sm rbac-edit-name" data-idx="${idx}" value="${escapeHtml(u.name || '')}" style="width:120px;" /></td>
       <td><select class="sel inp-sm rbac-edit-role" data-idx="${idx}" ${isPrimary ? 'disabled' : ''}>
         <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
         <option value="aggregator" ${u.role === 'aggregator' ? 'selected' : ''}>Tổng hợp</option>
@@ -2684,6 +2748,7 @@ function renderRbacTable() {
         <option value="leader" ${u.role === 'leader' ? 'selected' : ''}>Lãnh đạo</option>
       </select></td>
       <td>${scopeCell}</td>
+      <td class="rbac-tabs-cell">${tabsCell}</td>
       <td class="center"><input type="checkbox" class="rbac-edit-active" data-idx="${idx}" ${u.active !== false ? 'checked' : ''} ${isPrimary ? 'disabled' : ''} /></td>
       <td class="center">${isPrimary ? '🔒' : `<button class="btn-xs rbac-del" data-idx="${idx}" type="button">✕</button>`}</td>
     </tr>`;
@@ -2693,9 +2758,15 @@ function renderRbacTable() {
     const u = state.rbacDraft[Number(e.target.dataset.idx)];
     u.role = e.target.value;
     u.units = u.role === 'specialist' ? ['nv1'] : ['ALL'];
-    if (u.role === 'admin') u.allowedUploads = UPLOAD_TYPE_META.map((m) => m.key);
-    else if (u.role === 'aggregator') u.allowedUploads = Array.isArray(u.allowedUploads) && u.allowedUploads.length ? u.allowedUploads : ['khv', 'dtkb'];
-    else u.allowedUploads = [];
+    if (u.role === 'admin') {
+      u.allowedUploads = UPLOAD_TYPE_META.map((m) => m.key);
+      u.extraTabs = [];
+    } else {
+      const nextDefaults = ROLE_DEFAULT_TABS[u.role] || ROLE_DEFAULT_TABS.specialist;
+      u.extraTabs = (Array.isArray(u.extraTabs) ? u.extraTabs : []).filter((k) => !nextDefaults.includes(k));
+      if (u.role === 'aggregator') u.allowedUploads = Array.isArray(u.allowedUploads) && u.allowedUploads.length ? u.allowedUploads : ['khv', 'dtkb'];
+      else u.allowedUploads = [];
+    }
     renderRbacTable();
   }));
   tbody.querySelectorAll('.rbac-edit-units').forEach((el) => el.addEventListener('change', (e) => {
@@ -2708,6 +2779,14 @@ function renderRbacTable() {
     if (e.target.checked) set.add(ut);
     else set.delete(ut);
     u.allowedUploads = Array.from(set);
+  }));
+  tbody.querySelectorAll('.rbac-edit-extra-tab').forEach((el) => el.addEventListener('change', (e) => {
+    const u = state.rbacDraft[Number(e.target.dataset.idx)];
+    const tk = e.target.dataset.tabkey;
+    const set = new Set(Array.isArray(u.extraTabs) ? u.extraTabs : []);
+    if (e.target.checked) set.add(tk);
+    else set.delete(tk);
+    u.extraTabs = Array.from(set);
   }));
   tbody.querySelectorAll('.rbac-edit-active').forEach((el) => el.addEventListener('change', (e) => { state.rbacDraft[Number(e.target.dataset.idx)].active = e.target.checked; }));
   tbody.querySelectorAll('.rbac-del').forEach((btn) => btn.addEventListener('click', () => { state.rbacDraft.splice(Number(btn.dataset.idx), 1); renderRbacTable(); }));
@@ -2915,10 +2994,53 @@ function switchAdminTab(tab) {
   if (tab === 'logs') loadAdminLogs();
 }
 
+// ================= TAB 5: TRA CỨU VĂN BẢN PHÁP QUY (NĐ 254 / NĐ 347) =================
+function renderDocsTab() {
+  const activeKey = DOCS_META[state.docsSub] ? state.docsSub : 'nd254';
+  state.docsSub = activeKey;
+  const meta = DOCS_META[activeKey];
+
+  document.querySelectorAll('[data-docs-sub]').forEach((b) => {
+    const isAct = b.dataset.docsSub === activeKey;
+    b.classList.toggle('active', isAct);
+    b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+  });
+
+  const metaEl = document.getElementById('docs-cur-meta');
+  if (metaEl) metaEl.textContent = meta.label;
+  const openLink = document.getElementById('docs-open-new');
+  const reloadBtn = document.getElementById('btn-docs-reload');
+  const offNotice = document.getElementById('docs-offline-notice');
+  const frameWrap = document.getElementById('docs-frame-wrap');
+
+  if (OFFLINE) {
+    offNotice?.classList.remove('hidden');
+    frameWrap?.classList.add('hidden');
+    openLink?.classList.add('hidden');
+    reloadBtn?.classList.add('hidden');
+    return;
+  }
+
+  offNotice?.classList.add('hidden');
+  frameWrap?.classList.remove('hidden');
+  openLink?.classList.remove('hidden');
+  reloadBtn?.classList.remove('hidden');
+  if (openLink) openLink.setAttribute('href', meta.url);
+
+  Object.entries(DOCS_META).forEach(([k, info]) => {
+    const frame = document.getElementById(info.frameId);
+    if (!frame) return;
+    const isAct = k === activeKey;
+    frame.classList.toggle('hidden', !isAct);
+    if (isAct && !frame.getAttribute('src') && frame.dataset.src) {
+      frame.setAttribute('src', frame.dataset.src);
+    }
+  });
+}
+
 // ================= NAVIGATION & DATA LOADING =================
 function switchTab(tabId) {
-  if ((tabId === 'process' || tabId === 'reconcile') && state.user?.isLeader) return;
-  if (tabId === 'demo' && !state.user?.isAdmin) return;
+  if (!canAccessTab(tabId)) return;
   state.activeTab = tabId;
   document.querySelectorAll('main > section').forEach((sec) => sec.classList.toggle('hidden', sec.id !== `tab-${tabId}`));
   document.querySelectorAll('.tab-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === tabId));
@@ -2940,6 +3062,7 @@ function rerenderActive() {
     renderCompare();
     renderAudit();
   }
+  if (state.activeTab === 'docs') renderDocsTab();
   if (state.activeTab === 'process') {
     document.getElementById('proc-panel-tools').classList.toggle('hidden', state.procSub !== 'tools');
     const khvPanel = document.getElementById('proc-panel-khv-ledger');
@@ -2994,8 +3117,10 @@ async function loadDatasetForYear(year) {
   if (advRefEl) advRefEl.value = state.advRefDate;
   const procAdvRefEl = document.getElementById('proc-adv-refdate');
   if (procAdvRefEl) procAdvRefEl.value = state.advRefDate;
-  if ((state.activeTab === 'reconcile' || state.activeTab === 'process') && state.user?.isLeader) {
+  if (!canAccessTab(state.activeTab)) {
     state.activeTab = 'dashboard';
+    document.querySelectorAll('main > section').forEach((sec) => sec.classList.toggle('hidden', sec.id !== 'tab-dashboard'));
+    document.querySelectorAll('.tab-btn').forEach((btn) => btn.classList.toggle('active', btn.dataset.tab === 'dashboard'));
   }
   document.getElementById('coa-segments-grid').innerHTML = '';
   populateDashFilters();
@@ -3029,6 +3154,12 @@ function bindEvents() {
   document.querySelectorAll('[data-goto-tab]').forEach((btn) => btn.addEventListener('click', () => switchTab(btn.dataset.gotoTab)));
   document.querySelectorAll('[data-rep-sub]').forEach((btn) => btn.addEventListener('click', () => { state.repSub = btn.dataset.repSub; document.querySelectorAll('[data-rep-sub]').forEach((b) => b.classList.toggle('active', b === btn)); rerenderActive(); }));
   document.querySelectorAll('[data-rec-sub]').forEach((btn) => btn.addEventListener('click', () => { state.recSub = btn.dataset.recSub; document.querySelectorAll('[data-rec-sub]').forEach((b) => b.classList.toggle('active', b === btn)); rerenderActive(); }));
+  document.querySelectorAll('[data-docs-sub]').forEach((btn) => btn.addEventListener('click', () => { state.docsSub = btn.dataset.docsSub; renderDocsTab(); }));
+  document.getElementById('btn-docs-reload')?.addEventListener('click', () => {
+    const info = DOCS_META[state.docsSub];
+    const frame = info ? document.getElementById(info.frameId) : null;
+    if (frame && info?.url) frame.setAttribute('src', info.url);
+  });
   document.querySelectorAll('[data-proc-sub]').forEach((btn) => btn.addEventListener('click', () => { state.procSub = btn.dataset.procSub; document.querySelectorAll('[data-proc-sub]').forEach((b) => b.classList.toggle('active', b === btn)); rerenderActive(); }));
 
   document.getElementById('global-year').addEventListener('change', async (e) => { await loadDatasetForYear(Number(e.target.value)); persistWorkspace(); showToast(`Đã chuyển sang Niên độ ${state.activeYear}.`); });
@@ -3441,7 +3572,13 @@ function bindEvents() {
     try {
       const ac = await apiFetch('/api/admin/access');
       state.accessControl = ac;
-      state.rbacDraft = (ac.users || []).map((u) => ({ ...u, units: [...(u.units || [])], allowedUploads: [...(u.allowedUploads || [])] }));
+      state.rbacDraft = (ac.users || []).map((u) => ({
+        ...u,
+        units: [...(u.units || [])],
+        allowedUploads: [...(u.allowedUploads || [])],
+        extraTabs: [...(u.extraTabs || [])],
+      }));
+      renderNewUserExtraTabs(document.getElementById('rbac-new-role').value);
       renderRbacTable();
       switchAdminTab('users');
       document.getElementById('admin-modal').classList.remove('hidden');
@@ -3455,6 +3592,7 @@ function bindEvents() {
     inp.value = role === 'specialist' ? 'nv1' : 'ALL';
     inp.disabled = role !== 'specialist';
     document.getElementById('rbac-new-uploads-wrap')?.classList.toggle('hidden', role !== 'aggregator');
+    renderNewUserExtraTabs(role);
   });
   document.getElementById('btn-rbac-add').addEventListener('click', () => {
     const email = document.getElementById('rbac-new-email').value.trim().toLowerCase();
@@ -3469,15 +3607,24 @@ function bindEvents() {
     else if (role === 'aggregator') {
       allowedUploads = Array.from(document.querySelectorAll('.rbac-new-upload-chk:checked')).map((c) => c.value);
     }
-    state.rbacDraft.push({ email, name: name || email.split('@')[0], role, units: units.length ? units : ['nv1'], allowedUploads, active: true });
+    const extraTabs = role === 'admin'
+      ? []
+      : Array.from(document.querySelectorAll('.rbac-new-extra-tab-chk:checked')).map((c) => c.value);
+    state.rbacDraft.push({ email, name: name || email.split('@')[0], role, units: units.length ? units : ['nv1'], allowedUploads, extraTabs, active: true });
     document.getElementById('rbac-new-email').value = ''; document.getElementById('rbac-new-name').value = '';
+    renderNewUserExtraTabs(role);
     renderRbacTable();
   });
   document.getElementById('btn-save-access').addEventListener('click', async () => {
     try {
       const r = await apiFetch('/api/admin/access', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ users: state.rbacDraft }) });
       state.accessControl = r.accessControl;
-      state.rbacDraft = r.accessControl.users.map((u) => ({ ...u, units: [...(u.units || [])], allowedUploads: [...(u.allowedUploads || [])] }));
+      state.rbacDraft = r.accessControl.users.map((u) => ({
+        ...u,
+        units: [...(u.units || [])],
+        allowedUploads: [...(u.allowedUploads || [])],
+        extraTabs: [...(u.extraTabs || [])],
+      }));
       renderRbacTable();
       showToast(`Đã lưu ${r.accessControl.users.length} tài khoản RBAC.`);
     } catch (err) { showToast(err.message, 'error'); }

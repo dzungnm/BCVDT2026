@@ -111,8 +111,9 @@
             4. Đối chiếu &amp; So sánh
             <span id="badge-issues" class="tab-badge">0</span>
           </button>
-          <button id="nav-tab-process" data-tab="process" class="tab-btn" type="button">5. Xử lý &amp; Nạp dữ liệu</button>
-          <button id="nav-tab-demo" data-tab="demo" class="tab-btn hidden" type="button">6. Demo Cấp 4 &amp; PGD</button>
+          <button id="nav-tab-docs" data-tab="docs" class="tab-btn" type="button">5. Tra cứu văn bản</button>
+          <button id="nav-tab-process" data-tab="process" class="tab-btn" type="button">6. Xử lý &amp; Nạp dữ liệu</button>
+          <button id="nav-tab-demo" data-tab="demo" class="tab-btn hidden" type="button">7. Demo Cấp 4 &amp; PGD</button>
         </nav>
       </div>
     </header>
@@ -627,7 +628,7 @@
             </div>
             <div class="card card-amber">
               <div class="row-between"><strong>Số THBC</strong><span id="cmp-badge-thbc" class="pill pill-amber">Chờ bổ sung file</span></div>
-              <div id="cmp-stat-thbc" class="kpi-sub">Chưa có file THBC — có thể tải lên tại Tab 5.</div>
+              <div id="cmp-stat-thbc" class="kpi-sub">Chưa có file THBC — có thể tải lên tại Tab 6.</div>
             </div>
           </div>
 
@@ -794,7 +795,46 @@
         </div>
       </section>
 
-      <!-- ================= TAB 5: XỬ LÝ & NẠP DỮ LIỆU ================= -->
+      <!-- ================= TAB 5: TRA CỨU VĂN BẢN ================= -->
+      <section id="tab-docs" class="section-stack hidden">
+        <div class="card row-between docs-toolbar">
+          <div class="subtab-group" role="tablist" aria-label="Danh mục văn bản pháp quy">
+            <button data-docs-sub="nd254" class="subtab-btn active" role="tab" aria-selected="true" type="button">NĐ 254/2025/NĐ-CP — Vốn đầu tư công</button>
+            <button data-docs-sub="nd347" class="subtab-btn" role="tab" aria-selected="false" type="button">NĐ 347/2025/NĐ-CP — TTHC lĩnh vực KBNN</button>
+          </div>
+          <div class="row-wrap" style="gap:8px;">
+            <span id="docs-cur-meta" class="pill pill-teal">Bản tra cứu độc lập · Tìm kiếm &amp; mục lục</span>
+            <button id="btn-docs-reload" class="btn btn-light btn-sm" type="button">↻ Tải lại</button>
+            <a id="docs-open-new" class="btn btn-slate btn-sm" href="/docs/nd254-von-dau-tu.html" target="_blank" rel="noopener noreferrer" style="text-decoration:none;">↗ Mở tab mới</a>
+          </div>
+        </div>
+
+        <div id="docs-offline-notice" class="card card-amber hidden">
+          <strong>Chế độ dự phòng Offline (Mức 2):</strong>
+          <div class="text-muted" style="margin-top:4px;">Hai trang tra cứu văn bản (<code>NĐ 254/2025/NĐ-CP</code> và <code>NĐ 347/2025/NĐ-CP</code>) được phục vụ trực tiếp trên hệ thống trực tuyến. Vui lòng mở phiên bản trực tuyến hoặc file HTML độc lập đã lưu trên máy.</div>
+        </div>
+
+        <div id="docs-frame-wrap" class="docs-frame-wrap">
+          <iframe
+            id="docs-frame-nd254"
+            class="docs-iframe"
+            title="Nghị định 254/2025/NĐ-CP — Hồ sơ, tạm ứng, thanh toán vốn đầu tư công qua Kho bạc"
+            data-src="/docs/nd254-von-dau-tu.html"
+            sandbox="allow-scripts allow-modals"
+            loading="lazy"
+          ></iframe>
+          <iframe
+            id="docs-frame-nd347"
+            class="docs-iframe hidden"
+            title="Nghị định 347/2025/NĐ-CP — Thủ tục hành chính thuộc lĩnh vực Kho bạc Nhà nước"
+            data-src="/docs/nd347-tthc-kbnn.html"
+            sandbox="allow-scripts allow-modals"
+            loading="lazy"
+          ></iframe>
+        </div>
+      </section>
+
+      <!-- ================= TAB 6: XỬ LÝ & NẠP DỮ LIỆU ================= -->
       <section id="tab-process" class="section-stack hidden">
         <div class="card row-between">
           <div class="subtab-group">
@@ -1338,10 +1378,11 @@
       <!-- Admin Tab 1: RBAC Users -->
       <div id="admin-panel-users" class="section-stack" style="gap:10px;">
         <div class="status-box" style="font-size:11.5px;">
-          • <strong>Admin</strong>: Toàn quyền quản trị, nạp/publish KHV &amp; dữ liệu, rollback, tải backup Mức 2.<br/>
-          • <strong>Tổng hợp</strong>: Xem toàn Khu vực VII và <strong>chỉ được nạp/ghi nhận các loại dữ liệu do Admin tích chọn</strong>.<br/>
-          • <strong>Chuyên viên</strong>: Chỉ xem/giải trình đúng đơn vị được gán (máy chủ lọc cứng) và dùng Tab 5 xuất Excel.<br/>
-          • <strong>Lãnh đạo</strong>: Xem toàn Khu vực VII, Trình chiếu Slide &amp; ghi Nhận xét kỳ; ẩn Tab 5.
+          • <strong>Admin</strong>: Toàn quyền quản trị, đủ 7/7 tab mặc định, nạp/publish dữ liệu, rollback, tải backup Mức 2.<br/>
+          • <strong>Tổng hợp</strong>: Mặc định mở Tab 1–6 (trừ <em>Demo Cấp 4</em>), xem toàn Khu vực VII và chỉ nạp/ghi nhận các loại dữ liệu do Admin tích chọn.<br/>
+          • <strong>Chuyên viên</strong>: Mặc định mở Tab 1–6 (trừ <em>Demo Cấp 4</em>), chỉ xem/giải trình đúng đơn vị được gán và dùng Tab 6 xuất Excel.<br/>
+          • <strong>Lãnh đạo</strong>: Mặc định mở Tab 1–3 &amp; Tab 5 (<em>Tra cứu văn bản</em>), trình chiếu Slide &amp; ghi Nhận xét kỳ.<br/>
+          • <strong>Tab bổ sung (tùy chọn)</strong>: Mở thêm quyền <em>xem</em> các tab ngoài mặc định của vai trò (quyền ghi/Publish/đối chiếu 6 TK Tabmis vẫn giữ theo vai trò).
         </div>
         <div class="grid grid-4" style="align-items:end;background:#f8fafc;padding:10px;border-radius:10px;border:1px solid #e2e8f0;">
           <div><label class="field-lbl">Email Google</label><input id="rbac-new-email" type="email" placeholder="user@gmail.com" class="inp inp-sm" style="width:100%;" /></div>
@@ -1368,13 +1409,17 @@
             <label class="perm-chip"><input type="checkbox" class="rbac-new-upload-chk" value="thbc" />THBC</label>
           </div>
         </div>
+        <div id="rbac-new-extra-tabs-wrap" class="status-box" style="background:#f8fafc;border-color:#cbd5e1;">
+          <div style="font-size:11.5px;font-weight:700;color:#334155;margin-bottom:6px;">Tab bổ sung tùy chọn (ngoài quyền mặc định của vai trò đang chọn):</div>
+          <div id="rbac-new-extra-tabs-chips" class="perm-chips"></div>
+        </div>
         <div class="row-between">
           <button id="btn-rbac-add" class="btn btn-slate" type="button">+ Thêm người dùng vào bảng</button>
           <button id="btn-save-access" class="btn btn-teal" type="button">💾 Lưu cấu hình phân quyền</button>
         </div>
         <div class="table-wrap-sm">
           <table class="data-table">
-            <thead><tr><th>Email</th><th>Họ tên</th><th>Vai trò</th><th>Đơn vị / Quyền nạp</th><th class="center">Hoạt động</th><th class="center">Xóa</th></tr></thead>
+            <thead><tr><th>Email</th><th>Họ tên</th><th>Vai trò</th><th>Đơn vị / Quyền nạp</th><th>Tab bổ sung (ngoài mặc định)</th><th class="center">Hoạt động</th><th class="center">Xóa</th></tr></thead>
             <tbody id="rbac-tbody"></tbody>
           </table>
         </div>

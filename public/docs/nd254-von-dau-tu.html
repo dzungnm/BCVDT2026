@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NĐ 254/2025/NĐ-CP – Hồ sơ, tạm ứng, thanh toán vốn đầu tư công qua Kho bạc</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-bC9PXA/MFTWTiUaNLVLvoExhhguvhzsTvAlxqWZmksk='; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none';">
+<meta name="referrer" content="no-referrer">
+<!-- offline-standalone: nd254-von-dau-tu.html -->
+<style>
+:root{
+  --bg:#f2f7ff;--paper:#ffffff;--ink:#0f1b2d;--ink2:#334155;--muted:#5b6b80;--rule:#d8e3f2;--rule2:#e9f0fa;
+  --teal:#0b9a86;--teal-soft:#dcf6f1;--red:#e11d48;--red-soft:#ffe3ea;--amber:#d97706;--amber-soft:#fff1d1;--blue:#2563eb;--blue-soft:#e3edff;
+  --shadow:0 1px 2px rgba(15,40,80,.05),0 10px 24px -14px rgba(15,60,120,.25);
+  color-scheme:light;
+}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:calc(70px + env(safe-area-inset-top,0px));scroll-behavior:smooth}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--paper)}
+a{color:var(--teal)}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--paper);border-bottom:1px solid var(--rule)}
+.top-in{max-width:1240px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.seal{width:44px;height:44px;border-radius:50%;border:2px solid var(--red);color:var(--red);display:grid;place-items:center;font:700 11px/1 Georgia,"Times New Roman",serif;flex:none;text-align:center}
+.brand h1{margin:0;font:700 17px/1.25 Georgia,"Times New Roman",serif}
+.brand p{margin:1px 0 0;font-size:12.5px;color:var(--muted)}
+.tools{margin-left:auto;display:flex;gap:8px;align-items:center}
+input[type=search]{border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:8px;padding:7px 11px;min-width:240px;font:inherit;font-size:14px}
+button.btn{border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:8px;padding:7px 12px;font:inherit;font-size:13.5px;cursor:pointer}
+button.btn:hover{border-color:var(--teal);color:var(--teal)}
+.wrap{max-width:1240px;margin:0 auto;padding:22px 20px 60px;display:grid;grid-template-columns:230px 1fr;gap:28px;align-items:start}
+nav.toc{position:sticky;top:calc(84px + env(safe-area-inset-top,0px));font-size:13.5px;max-height:calc(100vh - 110px);overflow:auto}
+nav.toc b{display:block;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--ink2);text-decoration:none;padding:5px 10px;border-left:2px solid var(--rule);line-height:1.35}
+nav.toc a:hover,nav.toc a.on{color:var(--teal);border-left-color:var(--teal);background:var(--teal-soft)}
+main{min-width:0}
+section.s{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:22px 24px;margin-bottom:18px;box-shadow:var(--shadow)}
+section.s>h2{margin:0 0 4px;font:700 20px/1.3 Georgia,"Times New Roman",serif}
+.src{display:inline-block;font-size:12px;font-weight:600;color:var(--teal);background:var(--teal-soft);border-radius:20px;padding:1px 9px;margin:0 0 12px;white-space:nowrap}
+h3{font-size:15.5px;margin:20px 0 8px}
+h3 .src{margin:0 0 0 6px;vertical-align:1px}
+p{margin:6px 0}
+.lead{color:var(--ink2);max-width:76ch}
+.tw{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:9px 12px;border-bottom:1px solid var(--rule2);vertical-align:top;text-align:left}
+th{background:var(--teal-soft);color:var(--ink);font-weight:600;font-size:13px;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td.k{white-space:nowrap;font-weight:600}
+td .src{margin:0}
+.mau{font-variant-numeric:tabular-nums;font-weight:600;color:var(--blue);white-space:nowrap}
+ol.doc,ul.doc{margin:6px 0;padding-left:22px}
+ol.doc li,ul.doc li{margin:4px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:12px 0}
+.kpi{border:1px solid var(--rule);border-radius:10px;padding:14px 16px;background:var(--bg)}
+.kpi .v{font:700 26px/1.1 Georgia,"Times New Roman",serif;color:var(--teal)}
+.kpi .v.r{color:var(--red)} .kpi .v.a{color:var(--amber)}
+.kpi .l{font-size:13.5px;margin-top:4px}
+.kpi .src{margin:6px 0 0}
+.note{border-left:3px solid var(--teal);background:var(--teal-soft);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-size:14px}
+.note.warn{border-color:var(--amber);background:var(--amber-soft)}
+.note.red{border-color:var(--red);background:var(--red-soft)}
+.tl{display:grid;gap:10px;margin:12px 0}
+.tl .row{display:grid;grid-template-columns:190px 1fr;gap:14px;border:1px solid var(--rule);border-radius:10px;padding:12px 14px;background:var(--bg)}
+.tl .row b{display:block}
+.steps{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.step{border:1px solid var(--rule);background:var(--paper);border-radius:8px;padding:5px 10px;font-size:13px}
+.step.od{border-color:var(--red);color:var(--red);font-weight:600}
+.arr{color:var(--muted)}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;border-radius:5px;padding:0 6px;margin-left:4px;vertical-align:1px}
+.tag.new{background:var(--amber-soft);color:var(--amber)}
+.tag.chk{background:var(--blue-soft);color:var(--blue)}
+mark{background:var(--amber-soft);color:inherit;border-radius:3px;padding:0 1px}
+.hide{display:none!important}
+footer{color:var(--muted);font-size:12.5px;max-width:1240px;margin:0 auto;padding:0 20px 40px}
+@media (max-width:900px){.wrap{grid-template-columns:1fr}nav.toc{display:none}input[type=search]{min-width:0;width:100%}.tools{width:100%}.tl .row{grid-template-columns:1fr}}
+@media print{header.top,nav.toc,.tools{display:none}.wrap{display:block;padding:0}section.s{box-shadow:none;break-inside:avoid-page;border-color:#bbb}body{background:#fff;color:#000}}
+
+/* ===== Giao diện sáng, nhấp nháy chỗ quan trọng ===== */
+body{background:linear-gradient(180deg,#eaf4ff 0,#f6fbff 320px,var(--bg) 640px) fixed}
+header.top{background:linear-gradient(90deg,#dff7f2 0%,#e6f0ff 55%,#fff5e0 100%);border-bottom:1px solid #cfe0f3;box-shadow:0 4px 18px -12px rgba(20,80,160,.35)}
+body::before{background:#dff7f2}
+.seal{background:#fff;border-color:var(--red);box-shadow:0 0 0 4px #ffe3ea}
+.brand h1{color:#0b4f8a}
+input[type=search]{background:#fff;border-color:#bcd2ec}
+input[type=search]:focus{outline:2px solid var(--blue);outline-offset:1px}
+button.btn{background:#fff;border-color:#bcd2ec}
+nav.toc{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:12px 8px;box-shadow:var(--shadow)}
+nav.toc a:hover,nav.toc a.on{color:#0b7a6b;background:var(--teal-soft);border-left-color:var(--teal);font-weight:600}
+section.s{border-top:4px solid var(--teal)}
+section.s:nth-of-type(4n+2){border-top-color:var(--blue)}
+section.s:nth-of-type(4n+3){border-top-color:var(--amber)}
+section.s:nth-of-type(4n){border-top-color:#8b5cf6}
+section.s>h2{color:#0b4f8a}
+th{background:#e3edff;color:#0b3d6e}
+tbody tr:nth-child(even) td{background:#f7faff}
+tbody tr:hover td{background:#eef6ff}
+.kpi{background:#fff;border-left:4px solid var(--teal);box-shadow:var(--shadow)}
+.kpi.hot-r{border-left-color:var(--red);background:linear-gradient(135deg,#fff 60%,var(--red-soft))}
+.kpi.hot-a{border-left-color:var(--amber);background:linear-gradient(135deg,#fff 60%,var(--amber-soft))}
+.tl .row{background:#fff;border-left:4px solid var(--blue)}
+.mau{color:var(--blue)}
+.note{border-left-width:4px}
+.note.warn b{color:#a14d00}
+mark{background:#ffe066;box-shadow:0 0 0 2px #ffe066}
+@keyframes nhay-chu{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes nhay-do{0%,100%{box-shadow:var(--shadow),0 0 0 0 rgba(225,29,72,0)}50%{box-shadow:var(--shadow),0 0 0 5px rgba(225,29,72,.28)}}
+@keyframes nhay-vang{0%,100%{box-shadow:var(--shadow),0 0 0 0 rgba(217,119,6,0)}50%{box-shadow:var(--shadow),0 0 0 5px rgba(217,119,6,.3)}}
+@keyframes nhay-nen{0%,100%{background:var(--amber-soft)}50%{background:#ffe2a3}}
+@keyframes nhay-nen-do{0%,100%{background:var(--red-soft)}50%{background:#ffc6d3}}
+@keyframes nhay-vien{0%,100%{border-color:var(--red);background:#fff}50%{border-color:var(--red);background:var(--red-soft)}}
+body.nhay .kpi.hot-r{animation:nhay-do 1.6s ease-in-out infinite}
+body.nhay .kpi.hot-a{animation:nhay-vang 1.6s ease-in-out infinite}
+body.nhay .kpi.hot .v{animation:nhay-chu 1.1s ease-in-out infinite}
+body.nhay .note.warn.hot{animation:nhay-nen 1.8s ease-in-out infinite}
+body.nhay .note.red.hot{animation:nhay-nen-do 1.8s ease-in-out infinite}
+body.nhay .step.od.hot{animation:nhay-vien 1.2s ease-in-out infinite}
+body.nhay .tag.new.hot{animation:nhay-chu 1.1s ease-in-out infinite}
+button.btn-nhay[aria-pressed="true"]{border-color:var(--red);color:var(--red)}
+@media print{body.nhay *{animation:none!important}}
+</style>
+</head>
+<body>
+<header class="top"><div class="top-in">
+  <div class="seal" aria-hidden="true">254</div>
+  <div class="brand">
+    <h1>Hồ sơ, tạm ứng, thanh toán vốn đầu tư công qua Kho bạc</h1>
+    <p>Tổng hợp theo Nghị định 254/2025/NĐ-CP ngày 26/9/2025 · hiệu lực từ ngày ký</p>
+  </div>
+  <div class="tools">
+    <input type="search" id="q" placeholder="Tìm: bảo lãnh, 04.a, 30 ngày, QLDA…" aria-label="Tìm trong trang">
+    <button class="btn btn-nhay" type="button" id="nhay" aria-pressed="true">Tắt nhấp nháy</button>
+    <button class="btn" type="button" id="pr">In</button>
+  </div>
+</div></header>
+
+<div class="wrap">
+<nav class="toc" aria-label="Mục lục">
+  <b>Nội dung</b>
+  <a href="#tom-tat">Thời hạn cần nhớ</a>
+  <a href="#nguyen-tac">Nguyên tắc chung</a>
+  <a href="#ho-so-phap-ly">Hồ sơ pháp lý</a>
+  <a href="#ho-so-tam-ung">Hồ sơ tạm ứng</a>
+  <a href="#tam-ung">Điều kiện, bảo lãnh, mức tạm ứng</a>
+  <a href="#ho-so-thanh-toan">Hồ sơ thanh toán KLHT</a>
+  <a href="#truong-hop-rieng">Trường hợp riêng</a>
+  <a href="#thu-hoi">Thu hồi tạm ứng</a>
+  <a href="#qua-han">Tạm ứng quá hạn</a>
+  <a href="#bao-cao">Báo cáo tạm ứng 08.a, 08.b</a>
+  <a href="#thoi-han">Thời hạn tạm ứng, thanh toán</a>
+  <a href="#giao-dich">Cách thức giao dịch tại KB</a>
+  <a href="#trach-nhiem">Trách nhiệm KB, chủ đầu tư</a>
+  <a href="#mau-bieu">Danh mục mẫu biểu</a>
+  <a href="#chuyen-tiep">Chuyển tiếp, hiệu lực</a>
+  <a href="#van-ban">Văn bản liên quan</a>
+</nav>
+
+<main id="main">
+
+<section class="s" id="tom-tat">
+  <h2>Thời hạn cần nhớ</h2>
+  <p class="lead">Các con số dùng hằng ngày khi kiểm soát thanh toán. Chi tiết và căn cứ ở các mục bên dưới.</p>
+  <div class="grid">
+    <div class="kpi"><div class="v">01 ngày</div><div class="l">làm việc KB giải quyết hồ sơ <b>tạm ứng</b>, kể từ khi nhận đủ hồ sơ</div><span class="src">Đ12 k4; Đ23 k4a</span></div>
+    <div class="kpi"><div class="v">02 ngày</div><div class="l">làm việc KB giải quyết hồ sơ <b>thanh toán</b>, kể từ khi nhận đủ hồ sơ</div><span class="src">Đ12 k4; Đ23 k4b</span></div>
+    <div class="kpi hot hot-a"><div class="v a">02 ngày</div><div class="l">làm việc chậm nhất để KB gửi <b>văn bản từ chối</b>, nêu lý do, gửi một lần</div><span class="src">Đ8 k9</span></div>
+    <div class="kpi"><div class="v">&gt; 01 tỷ</div><div class="l">giá trị tạm ứng hợp đồng phải có <b>bảo lãnh tạm ứng</b></div><span class="src">Đ9 k2a</span></div>
+    <div class="kpi"><div class="v">80%</div><div class="l">giá trị giải ngân HĐ/dự toán thì phải <b>thu hồi hết</b> tạm ứng</div><span class="src">Đ9 k5a</span></div>
+    <div class="kpi hot hot-a"><div class="v a">30 ngày</div><div class="l">từ ngày tạm ứng <b>bồi thường</b>: chậm nhất phải làm thủ tục thanh toán, thu hồi</div><span class="src">Đ9 k5b</span></div>
+    <div class="kpi hot hot-r"><div class="v r">03 tháng</div><div class="l"><b>quá hạn</b>: HĐ (sau mốc phải thu hồi hết); bồi thường (từ ngày tạm ứng chưa chi trả)</div><span class="src">Đ9 k6d (i), (ii)</span></div>
+    <div class="kpi hot hot-r"><div class="v r">06 tháng</div><div class="l"><b>quá hạn</b> việc không qua HĐ; thêm 03 tháng KB được trích TK tiền gửi CĐT</div><span class="src">Đ9 k6d (iii)</span></div>
+    <div class="kpi"><div class="v">31/12</div><div class="l">hạn <b>tạm ứng</b> vốn năm kế hoạch; bồi thường được đến <b>31/01</b> năm sau</div><span class="src">Đ12 k1</span></div>
+    <div class="kpi"><div class="v">31/01</div><div class="l">năm sau: hạn <b>thanh toán KLHT</b> nghiệm thu đến 31/12 (kể cả thu hồi tạm ứng)</div><span class="src">Đ12 k2</span></div>
+    <div class="kpi"><div class="v">10/02</div><div class="l">năm sau: CĐT gửi <b>bảng đối chiếu số liệu giải ngân</b> để KB xác nhận</div><span class="src">Đ53 k1đ</span></div>
+    <div class="kpi"><div class="v">05 · 03</div><div class="l">trước ngày 05 (CĐT) và ngày 03 (đơn vị BT) tháng đầu quý sau: báo cáo <b>08.a</b></div><span class="src">Đ9 k6b</span></div>
+  </div>
+</section>
+
+<section class="s" id="nguyen-tac">
+  <h2>Nguyên tắc quản lý, thanh toán</h2>
+  <span class="src">Điều 4, 5, 6</span>
+  <ul class="doc">
+    <li><b>Cơ quan thanh toán</b>: KBNN giải ngân vốn đầu tư công nguồn NSNN và nguồn thu hợp pháp của cơ quan nhà nước dành để đầu tư; đơn vị sự nghiệp công lập tự kiểm soát vốn từ nguồn thu hợp pháp của mình; cơ quan do Bộ Quốc phòng, Bộ Công an ủy quyền với dự án bí mật nhà nước của hai bộ. <span class="src">Đ4</span></li>
+    <li><b>Mở tài khoản</b>: chủ đầu tư (kể cả chủ đầu tư dự án thành phần) mở tài khoản tại KBNN nơi thuận tiện giao dịch, theo quy định của Chính phủ về thủ tục hành chính lĩnh vực KBNN và hướng dẫn của Bộ Tài chính về đăng ký, sử dụng tài khoản. <span class="src">Đ5</span></li>
+    <li>Tổng vốn giải ngân không vượt <b>tổng mức đầu tư</b> được duyệt; vốn giải ngân trong năm không vượt <b>kế hoạch vốn năm</b> (gồm vốn kéo dài và vốn ứng trước). <span class="src">Đ6 k4, k5</span></li>
+    <li>Giải ngân từng công việc, hạng mục không vượt giá trị tại <b>bảng tổng hợp thông tin dự toán</b>, <b>thông tin hợp đồng</b>, <b>thông tin bồi thường, hỗ trợ, TĐC</b>. <span class="src">Đ6 k6</span></li>
+    <li>Bảng thông tin HĐ có điều khoản tạm ứng nhưng CĐT không đề nghị tạm ứng mà đề nghị thanh toán KLHT thì KB thanh toán theo đề nghị của CĐT. <span class="src">Đ6 k6</span></li>
+    <li>Chi phí tính theo tỷ lệ % thì KB thanh toán trên cơ sở đề nghị của CĐT. <span class="src">Đ6 k7</span></li>
+    <li><b>KB căn cứ tính đầy đủ và các thông tin trên hồ sơ</b> pháp lý, tạm ứng, thanh toán để giải ngân. <span class="src">Đ6 k8</span></li>
+  </ul>
+</section>
+
+<section class="s" id="ho-so-phap-ly">
+  <h2>Hồ sơ pháp lý của nhiệm vụ, dự án</h2>
+  <span class="src">Điều 8 khoản 1</span>
+  <p class="lead">Gửi <b>lần đầu</b> khi giao dịch với KB, hoặc khi có phát sinh, điều chỉnh, bổ sung.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Điểm</th><th>Tài liệu</th><th>Ghi chú</th></tr></thead>
+    <tbody>
+      <tr><td class="k">a</td><td>Kế hoạch đầu tư công hằng năm được cấp có thẩm quyền giao</td><td></td></tr>
+      <tr><td class="k">b</td><td>Quyết định hoặc văn bản giao nhiệm vụ (với nhiệm vụ dùng vốn đầu tư công, trừ khi đã có trong QĐ phê duyệt dự án); QĐ phê duyệt dự án; các QĐ, văn bản điều chỉnh (nếu có)</td><td></td></tr>
+      <tr><td class="k">c</td><td>Văn bản cho phép tự thực hiện (nếu chưa có trong QĐ giao nhiệm vụ, trừ trường hợp CĐT được tự thực hiện theo luật); văn bản giao việc hoặc giao khoán nội bộ</td><td>Chỉ khi tự thực hiện, giao khoán nội bộ</td></tr>
+      <tr><td class="k">d</td><td>Bảng tổng hợp thông tin hợp đồng</td><td><span class="mau">02.a/TT</span> · CĐT lập theo HĐ đã có hiệu lực, chịu trách nhiệm</td></tr>
+      <tr><td class="k">đ</td><td>Bảng tổng hợp thông tin dự toán (không qua HĐ); dự toán thu, chi hằng năm của CĐT, BQLDA nếu được duyệt dự toán thu chi hằng năm</td><td><span class="mau">02.b/TT</span>; Mẫu 01/QĐ-QLDA, 02/QĐ-QLDA của TT 70/2024/TT-BTC</td></tr>
+      <tr><td class="k">e</td><td>Bảng tổng hợp thông tin bồi thường, hỗ trợ, TĐC</td><td><span class="mau">02.c/TT</span> · lập theo phương án BT được duyệt hoặc QĐ đầu tư dự án BT</td></tr>
+      <tr><td class="k">g</td><td>Với BQLDA, đơn vị làm công tác BT, GPMB: QĐ giao quyền tự chủ tài chính (nếu chưa có trong QĐ thành lập); QĐ thành lập đơn vị</td><td></td></tr>
+    </tbody>
+  </table></div>
+  <div class="note">Hồ sơ pháp lý đã gửi KB trước ngày Nghị định có hiệu lực thì không phải gửi lại; khi thông tin thay đổi mới bổ sung theo NĐ 254. <span class="src">Đ54 k1</span></div>
+</section>
+
+<section class="s" id="ho-so-tam-ung">
+  <h2>Hồ sơ tạm ứng vốn</h2>
+  <span class="src">Điều 8 khoản 2</span>
+  <p class="lead">Gửi theo <b>từng lần</b> đề nghị tạm ứng.</p>
+  <div class="tw"><table>
+    <thead><tr><th>Tài liệu</th><th>Mẫu</th><th>Khi nào</th></tr></thead>
+    <tbody>
+      <tr><td>Giấy đề nghị thanh toán vốn</td><td class="mau">04.a/TT</td><td>Mọi lần tạm ứng</td></tr>
+      <tr><td>Giấy rút vốn</td><td class="mau">05.a/TT</td><td>Mọi lần tạm ứng</td></tr>
+      <tr><td>Văn bản bảo lãnh tạm ứng hợp đồng (bản chính hoặc sao y bản chính)</td><td></td><td>Khi phải có bảo lãnh theo Đ9 k2 (giá trị tạm ứng HĐ &gt; 01 tỷ)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="tam-ung">
+  <h2>Điều kiện, bảo lãnh, mức vốn tạm ứng</h2>
+  <span class="src">Điều 9 khoản 1 – 4</span>
+
+  <h3>Điều kiện tạm ứng <span class="src">Đ9 k1</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th style="width:24%">Trường hợp</th><th>Nguyên tắc (CĐT chịu trách nhiệm tuân thủ)</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Qua hợp đồng</td><td>
+        <ul class="doc">
+          <li>Tạm ứng <b>sau khi HĐ có hiệu lực</b> và CĐT đã nhận <b>bảo lãnh tạm ứng</b> (nếu phải có) bằng giá trị khoản tạm ứng.</li>
+          <li>HĐ thi công xây dựng có GPMB: phải có <b>kế hoạch GPMB</b> hoặc <b>biên bản bàn giao mặt bằng</b> (toàn bộ hoặc một phần) đúng thỏa thuận trong HĐ.</li>
+          <li>Mức tạm ứng, thời điểm tạm ứng lần đầu và nội dung bảo đảm thu hồi hết phải <b>ghi cụ thể trong HĐ</b>, phù hợp tiến độ.</li>
+          <li>Tạm ứng một hoặc nhiều lần; tổng không vượt mức trong HĐ và mức tối đa theo pháp luật xây dựng (với HĐ xây dựng).</li>
+        </ul></td></tr>
+      <tr><td class="k">Không qua hợp đồng</td><td>
+        <ul class="doc">
+          <li>Tạm ứng <b>sau khi dự toán chi phí</b> hoặc <b>phương án GPMB</b> được cấp có thẩm quyền phê duyệt.</li>
+          <li>Tạm ứng một hoặc nhiều lần, bảo đảm thu hồi hết theo khoản 5.</li>
+        </ul></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Bảo lãnh tạm ứng <span class="src">Đ9 k2</span></h3>
+  <ul class="doc">
+    <li><b>Bắt buộc</b> khi giá trị tạm ứng hợp đồng <b>lớn hơn 01 tỷ đồng</b>: CĐT gửi KB bảo lãnh của nhà thầu, nhà cung cấp, đủ giá trị từng loại tiền tương đương khoản tạm ứng, <b>trước khi</b> KB chuyển tiền.</li>
+    <li>Giá trị bảo lãnh giảm dần theo số đã thu hồi; CĐT bảo đảm bảo lãnh tương ứng <b>số dư tạm ứng còn lại</b>.</li>
+    <li>Hiệu lực bảo lãnh kéo dài đến khi thu hồi hết tạm ứng, ghi trong HĐ và trong văn bản bảo lãnh. Hết hạn thì CĐT đôn đốc nhà thầu gia hạn và <b>gửi KB</b>; CĐT tự theo dõi thời hạn.</li>
+  </ul>
+  <p><b>Không yêu cầu bảo lãnh:</b></p>
+  <ol class="doc">
+    <li>HĐ có giá trị tạm ứng <b>≤ 01 tỷ đồng</b> (theo thỏa thuận HĐ, phù hợp pháp luật đấu thầu, xây dựng).</li>
+    <li>HĐ xây dựng theo hình thức <b>tự thực hiện</b>, kể cả cộng đồng dân cư thực hiện theo CTMTQG.</li>
+    <li>HĐ thuê <b>tư vấn quản lý dự án</b>.</li>
+    <li>Công việc <b>không qua HĐ</b> và công tác <b>bồi thường, hỗ trợ, TĐC</b> (trừ khi phải xây dựng công trình).</li>
+    <li>Tạm ứng <b>chi phí QLDA</b> cho CĐT, BQLDA.</li>
+  </ol>
+  <div class="note warn hot">Không có bảo lãnh mà phát sinh rủi ro không thu hồi được thì CĐT và tổ chức, cá nhân liên quan phải hoàn trả NSNN. <span class="src">Đ9 k2b</span></div>
+
+  <h3>Mức vốn tạm ứng <span class="src">Đ9 k3, k4</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th style="width:24%">Loại</th><th>Mức tối đa</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Chung</td><td>Theo kế hoạch, tiến độ nhiệm vụ, dự án, tiến độ BT. HĐ xây dựng tuân thủ pháp luật xây dựng. Không vượt số tiền trong bảng thông tin HĐ, bảng thông tin dự toán.</td></tr>
+      <tr><td class="k">Bồi thường, hỗ trợ, TĐC</td><td>Không vượt số tiền trong bảng thông tin phương án BT. Nếu CĐT rút dự toán chuyển cho đơn vị, tổ chức làm BT chi trả thì đơn vị đó <b>mở TK tiền gửi tại KB</b> để nhận tạm ứng.</td></tr>
+      <tr><td class="k">Chi phí QLDA</td><td>Không vượt dự toán chi phí QLDA và dự toán thu, chi QLDA năm kế hoạch (nếu được duyệt). CĐT bảo đảm đủ chi phí QLDA đến khi phê duyệt quyết toán dự án hoàn thành.</td></tr>
+      <tr><td class="k">Trần chung</td><td>Mọi khoản tạm ứng <b>không vượt kế hoạch vốn năm</b> được phân bổ cho nhiệm vụ, dự án. <span class="src">Đ9 k4</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="ho-so-thanh-toan">
+  <h2>Hồ sơ thanh toán khối lượng hoàn thành</h2>
+  <span class="src">Điều 8 khoản 3; Điều 10</span>
+  <p class="lead">Gửi theo <b>từng lần</b> đề nghị thanh toán. Giấy đề nghị thu hồi tạm ứng <span class="mau">04.b/TT</span> chỉ kèm khi có thu hồi.</p>
+  <div class="tw"><table>
+    <thead><tr><th style="width:26%">Trường hợp</th><th>Thành phần hồ sơ</th><th style="width:16%">Căn cứ</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Qua hợp đồng</td><td>Giấy đề nghị thanh toán <span class="mau">04.a/TT</span> · Giấy rút vốn <span class="mau">05.a/TT</span> · Giấy đề nghị thu hồi tạm ứng <span class="mau">04.b/TT</span> · Bảng xác định giá trị KLHT <span class="mau">03.a/TT</span></td><td><span class="src">Đ8 k3a</span></td></tr>
+      <tr><td class="k">Bồi thường, hỗ trợ, TĐC</td><td><span class="mau">04.a/TT</span> · <span class="mau">05.a/TT</span> · <span class="mau">04.b/TT</span> · Bảng kê giá trị khối lượng BT, hỗ trợ, TĐC đã thực hiện <span class="mau">03.b/TT</span></td><td><span class="src">Đ8 k3b (i)</span></td></tr>
+      <tr><td class="k">Không qua HĐ khác</td><td>Gồm cả <b>chi phí QLDA</b> khi BQLDA, CĐT quản lý 01 dự án, và <b>chi phí bảo đảm tổ chức thực hiện BT</b>: <span class="mau">04.a/TT</span> · <span class="mau">05.a/TT</span> · <span class="mau">04.b/TT</span> · <span class="mau">03.a/TT</span></td><td><span class="src">Đ8 k3b (ii)</span></td></tr>
+      <tr><td class="k">Xây dựng công trình phục vụ BT (kể cả nhà di dân)</td><td>Như hồ sơ pháp lý, tạm ứng và thanh toán qua HĐ (khoản 1, 2 và điểm a, b, d, đ khoản 3)</td><td><span class="src">Đ8 k3c</span></td></tr>
+      <tr><td class="k">Dự án đã duyệt quyết toán, chưa thanh toán đủ</td><td><span class="mau">04.a/TT</span> · Quyết định phê duyệt quyết toán · <span class="mau">05.a/TT</span>. KB thanh toán theo QĐ quyết toán và kế hoạch vốn năm.</td><td><span class="src">Đ8 k3d; Đ10 k4</span></td></tr>
+      <tr><td class="k">HĐ bảo hiểm; lệ phí thẩm định; chi phí thẩm tra, phê duyệt quyết toán</td><td><span class="mau">04.a/TT</span> · <span class="mau">05.a/TT</span>. Lệ phí, chi phí thẩm tra thanh toán theo văn bản đề nghị của cơ quan chủ trì thẩm định, thẩm tra.</td><td><span class="src">Đ8 k3đ; Đ10 k3</span></td></tr>
+    </tbody>
+  </table></div>
+  <h3>Nguyên tắc thanh toán <span class="src">Đ10</span></h3>
+  <ul class="doc">
+    <li><b>Qua HĐ</b>: căn cứ đề nghị của CĐT và bảng thông tin HĐ; phù hợp loại HĐ, giá HĐ, điều kiện HĐ; điều chỉnh HĐ theo quy định hiện hành. <span class="src">Đ10 k1a</span></li>
+    <li>Khoản <b>tạm giữ</b> chưa thanh toán cho nhà thầu để phục vụ quyết toán (thỏa thuận trong HĐ) chuyển vào <b>TK tiền gửi của CĐT tại KBNN</b>. <span class="src">Đ10 k1b</span></li>
+    <li><b>Không qua HĐ</b>: căn cứ bảng xác định giá trị công việc hoàn thành và bảng thông tin dự toán; CĐT chịu trách nhiệm tính chính xác, hợp pháp. <span class="src">Đ10 k2</span></li>
+  </ul>
+</section>
+
+<section class="s" id="truong-hop-rieng">
+  <h2>Trường hợp riêng</h2>
+  <span class="src">Điều 8 k4 – k8; Điều 11, 13 – 22</span>
+  <div class="tw"><table>
+    <thead><tr><th style="width:26%">Trường hợp</th><th>Hồ sơ, quy định riêng</th><th style="width:14%">Căn cứ</th></tr></thead>
+    <tbody>
+      <tr><td class="k">CTMTQG</td><td>Như khoản 1, 2, 3 Điều 8. Riêng dự án nhóm C quy mô nhỏ, kỹ thuật không phức tạp, Nhà nước hỗ trợ một phần, UBND xã quản lý: hồ sơ pháp lý gồm kế hoạch vốn năm; bảng thông tin HĐ <span class="mau">02.a/TT</span>; văn bản duyệt dự toán chuẩn bị đầu tư kèm <span class="mau">02.b/TT</span> hoặc văn bản UBND xã duyệt hồ sơ xây dựng công trình.</td><td><span class="src">Đ8 k4</span></td></tr>
+      <tr><td class="k">Chi từ TK tiền gửi</td><td>Khoản KB phải kiểm soát: như khoản 1, 2, 3 Điều 8. Khoản KB không phải kiểm soát: chỉ cần ủy nhiệm chi <span class="mau">05.b, c, d, e/TT</span>.</td><td><span class="src">Đ8 k5</span></td></tr>
+      <tr><td class="k">Chi phí QLDA khi quản lý nhiều dự án</td><td><b>Chuyển tạm ứng</b> từ TK dự toán sang TK tiền gửi: <span class="mau">04.a/TT</span>, <span class="mau">05.a/TT</span>. <b>Thanh toán</b> (từ TK dự toán vào TK tiền gửi): <span class="mau">04.a/TT</span>, <span class="mau">05.a/TT</span>, <span class="mau">04.b/TT</span>, QĐ phê duyệt quyết toán dự án hoặc bảng phân bổ chi phí QLDA <span class="mau">09/QLDA</span>, bảng xác định KLHT <span class="mau">03.a/TT</span>. <b>Chi từ TK tiền gửi</b>: ủy nhiệm chi <span class="mau">05.b/TT</span>.</td><td><span class="src">Đ8 k6</span></td></tr>
+      <tr><td class="k">Thu hồi vốn ứng trước</td><td>Kế hoạch vốn năm giao để thu hồi; giấy đề nghị thu hồi vốn ứng trước <span class="mau">04.c/TT</span>. Thời hạn dùng vốn ứng trước như vốn năm, trường hợp đặc biệt do Thủ tướng hoặc Chủ tịch UBND quyết nhưng không quá 31/12 năm sau. Không bố trí đủ vốn thu hồi: sau 10 ngày làm việc kể từ văn bản của Bộ Tài chính (hoặc cơ quan tài chính địa phương), có thể đề nghị KB <b>tạm dừng thanh toán</b> dự án.</td><td><span class="src">Đ8 k7; Đ11</span></td></tr>
+      <tr><td class="k">KH&amp;CN, đổi mới sáng tạo, chuyển đổi số</td><td>Kế hoạch vốn năm (xác định rõ đối tượng); giấy rút dự toán <span class="mau">04.d/TT</span> hoặc ủy nhiệm chi <span class="mau">05.b, c, d, e/TT</span>.</td><td><span class="src">Đ8 k8</span></td></tr>
+      <tr><td class="k">Vốn nước ngoài (ODA, vay ưu đãi, viện trợ)</td><td>Hồ sơ pháp lý như Đ8 k1, thêm bản dịch thỏa thuận vay, thư không phản đối của nhà tài trợ (nếu có), hoặc văn kiện, điều ước với viện trợ không hoàn lại. Có thể dùng chứng chỉ thanh toán tạm thời thay bảng KLHT nếu HĐ quy định. Xác nhận tại KB, thanh toán tại ngân hàng phục vụ thì không gửi giấy rút vốn. Tài khoản đặc biệt: hoàn chứng từ không quá 06 tháng.</td><td><span class="src">Đ13; Đ24</span></td></tr>
+      <tr><td class="k">Dự án bí mật nhà nước (không thuộc BQP, BCA)</td><td>Kế hoạch vốn năm; <span class="mau">04.a/TT</span>; <span class="mau">05.a/TT</span>; <span class="mau">04.b/TT</span>; <span class="mau">04.c/TT</span>. KB chỉ căn cứ tính đầy đủ, thông tin hồ sơ, không kiểm soát nội dung khác.</td><td><span class="src">Đ14</span></td></tr>
+      <tr><td class="k">Bí mật nhà nước của BQP, BCA</td><td>Bộ Tài chính lập lệnh chi tiền; lệnh không hợp lệ thì KB thông báo Bộ Tài chính trong 01 ngày làm việc. Số dư TK của hai bộ đến hết 31/01 năm sau phải nộp trả NSNN (trừ khi được kéo dài).</td><td><span class="src">Đ15</span></td></tr>
+      <tr><td class="k">Khẩn cấp, công trình tạm, dự án đặc biệt</td><td>Hồ sơ tạm ứng gồm cả kế hoạch vốn, QĐ duyệt dự án hoặc lệnh xây dựng công trình khẩn cấp, bảng thông tin HĐ hoặc dự toán (chưa có HĐ, dự toán thì phải được người quyết định đầu tư cho phép), <span class="mau">04.a/TT</span>, <span class="mau">05.a/TT</span>, bảo lãnh (nếu phải có). Công trình tạm: như Đ8 k2.</td><td><span class="src">Đ16</span></td></tr>
+      <tr><td class="k">Dự án tại nước ngoài</td><td>Cơ quan chủ quản giao dịch với KBNN; tạm ứng theo Điều 9 hoặc theo HĐ ký theo pháp luật nước sở tại; hồ sơ tạm ứng gồm văn bản đề nghị của cơ quan chủ quản và <span class="mau">04.b.nn/TT</span>; KB thanh toán trong 02 ngày làm việc, tạm ứng 01 ngày làm việc.</td><td><span class="src">Đ17 – 20</span></td></tr>
+      <tr><td class="k">Nguồn thu hợp pháp của cơ quan nhà nước, ĐVSN công lập</td><td>Hồ sơ theo Điều 8; tạm ứng, thanh toán theo Điều 9, 10; thời hạn theo Điều 12.</td><td><span class="src">Đ21, 22</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="thu-hoi">
+  <h2>Thu hồi vốn tạm ứng</h2>
+  <span class="src">Điều 9 khoản 5</span>
+  <div class="tw"><table>
+    <thead><tr><th style="width:26%">Loại</th><th>Cách thu hồi</th><th style="width:12%">Căn cứ</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Hợp đồng, dự toán (trường hợp chung)</td><td>Thu hồi qua các lần thanh toán KLHT; <b>thu hồi hết khi giải ngân đạt 80%</b> giá trị HĐ hoặc dự toán. Liên danh nhiều nhà thầu chính: 80% giá trị phần HĐ của <b>từng nhà thầu</b>. KB căn cứ bảng thông tin HĐ, dự toán để thu hồi.</td><td><span class="src">Đ9 k5a</span></td></tr>
+      <tr><td class="k">Bồi thường, hỗ trợ, TĐC</td><td>Sau khi chi trả cho người thụ hưởng, tập hợp chứng từ, làm thủ tục thanh toán, thu hồi <b>chậm nhất 30 ngày kể từ ngày tạm ứng</b>; không chờ hoàn thành toàn bộ phương án.</td><td><span class="src">Đ9 k5b</span></td></tr>
+      <tr><td class="k">Chi phí bảo đảm tổ chức thực hiện BT</td><td>Lập bảng xác định KLHT <span class="mau">03.a/TT</span> gửi KB. Tổng đã thanh toán lớn hơn số quyết toán hằng năm (nếu có) thì nộp lại NSNN phần chênh.</td><td><span class="src">Đ9 k5b</span></td></tr>
+      <tr><td class="k">Chi phí QLDA</td><td>Lập <span class="mau">03.a/TT</span>; quản lý nhiều dự án thì thêm bảng phân bổ <span class="mau">09/QLDA</span> (lập hằng quý hoặc 06 tháng và hết năm kế hoạch). <b>Không gửi chứng từ chi, hóa đơn</b> đến KB.</td><td><span class="src">Đ9 k5c</span></td></tr>
+      <tr><td class="k">HĐ mua sắm máy móc, thiết bị (không phải HĐ xây dựng)</td><td>Thu hồi hết khi <b>khối lượng công việc theo HĐ hoàn thành</b>, căn cứ bảng thông tin HĐ.</td><td><span class="src">Đ9 k5d</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="qua-han">
+  <h2>Tạm ứng quá hạn và xử lý</h2>
+  <span class="src">Điều 9 khoản 6 điểm d</span>
+  <div class="tl">
+    <div class="row"><div><b>Theo hợp đồng</b><span class="src">Đ9 k6d (i)</span></div><div>
+      <div class="steps"><span class="step">Mốc phải thu hồi hết theo HĐ (thường là giải ngân 80%)</span><span class="arr">→ 03 tháng →</span><span class="step od hot">Quá hạn</span></div>
+      <p>Hoặc khi phát hiện nhà thầu dùng sai mục đích. CĐT chủ trì, phối hợp KB thu hồi hoàn trả NSNN. CĐT chưa thu hồi thì KB có văn bản đề nghị CĐT thu hồi của nhà thầu, hoặc đề nghị CĐT yêu cầu tổ chức tín dụng phát hành bảo lãnh hoàn trả tiền tạm ứng.</p></div></div>
+    <div class="row"><div><b>Bồi thường, hỗ trợ, TĐC</b><span class="src">Đ9 k6d (ii)</span></div><div>
+      <div class="steps"><span class="step">Ngày tạm ứng</span><span class="arr">→ 30 ngày →</span><span class="step">Hạn làm thủ tục thu hồi</span><span class="arr">→ 03 tháng (tính từ ngày tạm ứng) →</span><span class="step od hot">Quá hạn: chuyển về TK tiền gửi CĐT tại KB</span><span class="arr">→ 01 năm →</span><span class="step od hot">Hoàn trả NSNN</span></div>
+      <p>Không chuyển thì, theo đề nghị của CĐT, KB được trích TK tiền gửi của tổ chức làm BT sang TK tiền gửi của CĐT và thông báo. Sau 01 năm kể từ ngày chuyển về mà chưa chi trả thì CĐT hoàn trả NSNN; không làm thì KB được trích TK tiền gửi CĐT nộp NSNN, giảm số đã tạm ứng.</p>
+      <p><b>Ngoại lệ:</b> người có đất thu hồi, chủ tài sản không nhận tiền hoặc đang tranh chấp: chuyển toàn bộ số tạm ứng về TK tiền gửi của tổ chức làm BT tại <b>NHTM Nhà nước nắm cổ phần chi phối</b> (lãi suất không kỳ hạn), báo cáo CĐT theo từng QĐ phương án, từng chủ sở hữu.</p></div></div>
+    <div class="row"><div><b>Không qua hợp đồng (gồm chi phí QLDA)</b><span class="src">Đ9 k6d (iii)</span></div><div>
+      <div class="steps"><span class="step">Ngày tạm ứng</span><span class="arr">→ 06 tháng →</span><span class="step od hot">Quá hạn: KB đề nghị CĐT hoàn trả</span><span class="arr">→ 03 tháng →</span><span class="step od hot">KB trích TK tiền gửi CĐT nộp NSNN</span></div>
+      <p><b>Trừ:</b> có văn bản của người phê duyệt dự toán cho kéo dài thời hạn thu hồi vì nguyên nhân khách quan; hoặc tạm ứng chi phí QLDA cho <b>BQLDA chuyên ngành, khu vực</b>.</p></div></div>
+  </div>
+  <div class="note">KB đôn đốc CĐT, đơn vị làm BT thu hồi đúng hạn; phối hợp theo dõi số đã tạm ứng; thu hồi khoản tồn đọng, dùng sai mục đích. <span class="src">Đ9 k6a; Đ51 k2</span></div>
+</section>
+
+<section class="s" id="bao-cao">
+  <h2>Báo cáo tình hình tạm ứng, thu hồi tạm ứng</h2>
+  <span class="src">Điều 9 khoản 6 điểm b, c</span>
+  <div class="tw"><table>
+    <thead><tr><th>Ai lập</th><th>Mẫu</th><th>Thời hạn</th><th>Gửi</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Đơn vị, tổ chức làm BT, hỗ trợ, TĐC</td><td class="mau">08.a/SDTƯ</td><td>Trước ngày <b>03</b> tháng đầu tiên của quý sau</td><td>KB nơi giao dịch, CĐT, cơ quan cấp trên của CĐT</td></tr>
+      <tr><td class="k">Chủ đầu tư</td><td class="mau">08.a/SDTƯ</td><td>Trước ngày <b>05</b> tháng đầu tiên của quý sau</td><td>KB nơi giao dịch, cơ quan cấp trên, cơ quan tài chính các cấp ở địa phương; nêu rõ số dư quá hạn, lý do, đề xuất</td></tr>
+      <tr><td class="k">KBNN khu vực</td><td class="mau">08.b/SDTƯ</td><td>06 tháng: trước <b>10/7</b> năm kế hoạch; năm: trước <b>28/02</b> năm sau</td><td>Cơ quan tài chính các cấp ở địa phương và KBNN</td></tr>
+      <tr><td class="k">KBNN</td><td></td><td>Trong <b>15 ngày làm việc</b> kể từ hạn báo cáo của KB khu vực</td><td>Bộ Tài chính (với bộ, cơ quan trung ương)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="thoi-han">
+  <h2>Thời hạn tạm ứng, thanh toán và các mốc khác</h2>
+  <span class="src">Điều 12 và các điều liên quan</span>
+  <div class="tw"><table>
+    <thead><tr><th style="width:30%">Nội dung</th><th>Thời hạn</th><th style="width:14%">Căn cứ</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Tạm ứng vốn kế hoạch năm</td><td>Đến hết <b>31/12</b> năm kế hoạch; tạm ứng bồi thường, hỗ trợ, TĐC được đến hết <b>31/01</b> năm sau</td><td><span class="src">Đ12 k1</span></td></tr>
+      <tr><td class="k">Thanh toán KLHT</td><td>KLHT nghiệm thu đến hết <b>31/12</b>; thời hạn thanh toán đến hết <b>31/01</b> năm sau (kể cả thanh toán để thu hồi tạm ứng)</td><td><span class="src">Đ12 k2</span></td></tr>
+      <tr><td class="k">Vốn được kéo dài</td><td>Theo quyết định của cấp có thẩm quyền</td><td><span class="src">Đ12 k3</span></td></tr>
+      <tr><td class="k">KB giải quyết hồ sơ</td><td>Tạm ứng: <b>01 ngày làm việc</b>; thanh toán: <b>02 ngày làm việc</b>, kể từ khi nhận đủ hồ sơ</td><td><span class="src">Đ12 k4; Đ23 k4</span></td></tr>
+      <tr><td class="k">KB từ chối hồ sơ</td><td>Chậm nhất <b>02 ngày làm việc</b> kể từ ngày nhận hồ sơ, văn bản nêu cụ thể lý do, gửi <b>một lần</b></td><td><span class="src">Đ8 k9</span></td></tr>
+      <tr><td class="k">Vốn ứng trước</td><td>Như vốn năm được ứng trước; trường hợp đặc biệt không quá <b>31/12 năm sau</b></td><td><span class="src">Đ11 k4</span></td></tr>
+      <tr><td class="k">Hạch toán tạm ứng vào năm ngân sách</td><td>Khi đủ điều kiện thanh toán cho KLHT nghiệm thu đến hết 31/12; chỉnh lý quyết toán kết thúc hết <b>31/01</b> năm sau</td><td><span class="src">Đ26 k2, k3</span></td></tr>
+      <tr><td class="k">Đối chiếu số liệu giải ngân</td><td>CĐT gửi bảng đối chiếu từng nhiệm vụ, dự án đến KB trước <b>10/02</b> năm sau để xác nhận</td><td><span class="src">Đ53 k1đ</span></td></tr>
+      <tr><td class="k">Thu hồi thanh toán thừa sau quyết toán</td><td>Trong <b>03 tháng</b> kể từ khi phê duyệt quyết toán</td><td><span class="src">Đ53 k1h</span></td></tr>
+      <tr><td class="k">Tất toán tài khoản dự án</td><td>Trong <b>06 tháng</b> kể từ QĐ phê duyệt quyết toán dự án hoàn thành</td><td><span class="src">Đ52 k2</span></td></tr>
+      <tr><td class="k">Hoàn chứng từ TK đặc biệt (vốn nước ngoài)</td><td>Không quá <b>06 tháng</b>; quá hạn thì chuyển sang thanh toán trực tiếp</td><td><span class="src">Đ13 k3</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="giao-dich">
+  <h2>Cách thức giao dịch tại Kho bạc (vốn trong nước)</h2>
+  <span class="src">Điều 23</span>
+  <div class="tw"><table>
+    <tbody>
+      <tr><td class="k" style="width:24%">Cách gửi</td><td>Qua <b>Trang thông tin dịch vụ công</b>; hoặc bưu chính công ích, thuê dịch vụ, ủy quyền theo pháp luật.</td></tr>
+      <tr><td class="k">Trình tự</td><td>CĐT lập, gửi hồ sơ → KB kiểm tra thông tin trong phạm vi kế hoạch vốn năm và tồn quỹ ngân sách → thanh toán cho đối tượng thụ hưởng, gửi 01 liên chứng từ báo Nợ (giấy hoặc qua Trang DVC). Hồ sơ chưa đạt: KB gửi <b>thông báo từ chối thanh toán</b> nêu rõ lý do.</td></tr>
+      <tr><td class="k">Số lượng</td><td>Mỗi thành phần <b>01 bản</b> (gốc, chính hoặc sao y). <b>Giấy rút vốn 02 bản gốc</b>, thêm 01 bản gốc nếu khấu trừ thuế GTGT hoặc đơn vị và nhà cung cấp cùng mở TK tại một KB. <b>Giấy đề nghị thanh toán và giấy đề nghị thu hồi: 02 bản gốc</b>. Gửi qua Trang DVC thì ký số theo quy định.</td></tr>
+      <tr><td class="k">Thời hạn</td><td>Tạm ứng 01 ngày làm việc; thanh toán 02 ngày làm việc, kể từ khi nhận đủ hồ sơ và thông tin giải ngân.</td></tr>
+      <tr><td class="k">Đối tượng · cơ quan giải quyết</td><td>Chủ đầu tư hoặc BQLDA · KBNN nơi giao dịch.</td></tr>
+      <tr><td class="k">Kết quả</td><td>Chấp thuận: KB xác nhận trên giấy đề nghị thanh toán, giấy rút vốn, giấy đề nghị thu hồi ứng trước; giao dịch điện tử thì gửi chứng từ báo Nợ qua Trang DVC. Từ chối: thông báo bằng văn bản giấy hoặc qua Trang DVC.</td></tr>
+      <tr><td class="k">Phí, lệ phí</td><td>Không.</td></tr>
+    </tbody>
+  </table></div>
+  <div class="note warn hot">Hồ sơ điện tử: Cổng Dịch vụ công cấp bộ tiếp tục vận hành theo NĐ 61/2018/NĐ-CP và <b>đóng giao diện trước 01/3/2026</b>; từ <b>01/3/2026</b> nộp và nhận kết quả trên <b>Cổng Dịch vụ công quốc gia</b>. <span class="src">Đ54 k4</span></div>
+</section>
+
+<section class="s" id="trach-nhiem">
+  <h2>Trách nhiệm của Kho bạc và chủ đầu tư</h2>
+  <span class="src">Điều 51, 53</span>
+  <h3>Cơ quan thanh toán (KBNN) <span class="src">Đ51</span></h3>
+  <ul class="doc">
+    <li>Thanh toán kịp thời, đầy đủ theo hồ sơ đúng quy định; có văn bản với khoản giảm thanh toán, từ chối thanh toán; trả lời vướng mắc của CĐT.</li>
+    <li>Phát hiện tài liệu trái quy định: văn bản đề nghị xem xét lại; quá hạn không trả lời hoặc trả lời chưa phù hợp thì báo cáo cấp có thẩm quyền cao hơn và cơ quan tài chính.</li>
+    <li>Đôn đốc tạm ứng, thu hồi tạm ứng, công nợ; tất toán TK dự án đã duyệt quyết toán; <b>được tạm ngừng thanh toán</b> hoặc phối hợp thu hồi vốn dùng sai mục đích, sai đối tượng.</li>
+    <li>Xác nhận số giải ngân trong năm, lũy kế từ khởi công đến hết niên độ; hướng dẫn quy trình thanh toán trong hệ thống.</li>
+  </ul>
+  <h3>Chủ đầu tư, BQLDA <span class="src">Đ53 k1</span></h3>
+  <ul class="doc">
+    <li>Chịu trách nhiệm tính chính xác của khối lượng, đơn giá, giá trị đề nghị thanh toán, số liệu, tài liệu gửi KB; với BT thì chịu trách nhiệm số tiền chi trả từng đối tượng.</li>
+    <li>Kiểm tra tạm ứng của nhà thầu để thu hồi ngay khoản tồn đọng, dùng sai mục đích; đôn đốc đơn vị làm BT thu hồi tạm ứng; chủ trì báo cáo tình hình tạm ứng.</li>
+    <li>Lập bảng đối chiếu số liệu giải ngân trước 10/02 năm sau; thu hồi số thanh toán thừa trong 03 tháng sau quyết toán; chịu trách nhiệm về khoản tạm ứng quá hạn chưa thu hồi.</li>
+  </ul>
+  <h3>Đơn vị, tổ chức làm bồi thường, hỗ trợ, TĐC <span class="src">Đ53 k3</span></h3>
+  <ul class="doc">
+    <li>Chịu trách nhiệm đối tượng thụ hưởng, số tiền chi trả từng đối tượng; dùng tiền đúng mục đích; thu hồi đủ tạm ứng sau khi chi trả.</li>
+  </ul>
+</section>
+
+<section class="s" id="mau-bieu">
+  <h2>Danh mục mẫu biểu</h2>
+  <span class="src">Phụ lục kèm theo Nghị định</span>
+  <div class="tw"><table>
+    <thead><tr><th style="width:18%">Mẫu</th><th>Tên</th></tr></thead>
+    <tbody>
+      <tr><td class="mau">01.a/PB · 01.a.nn/PB</td><td>Phân bổ chi tiết kế hoạch đầu tư công năm (bản nn: dự án tại nước ngoài)</td></tr>
+      <tr><td class="mau">01.b/PB · 01.b.nn/PB</td><td>Phân bổ chi tiết kế hoạch đầu tư công năm điều chỉnh</td></tr>
+      <tr><td class="mau">02.a/TT</td><td>Bảng tổng hợp thông tin hợp đồng</td></tr>
+      <tr><td class="mau">02.b/TT</td><td>Bảng tổng hợp thông tin dự toán chi phí (không qua HĐ)</td></tr>
+      <tr><td class="mau">02.c/TT</td><td>Bảng tổng hợp thông tin bồi thường, hỗ trợ, TĐC</td></tr>
+      <tr><td class="mau">03.a/TT</td><td>Bảng xác định giá trị khối lượng công việc hoàn thành</td></tr>
+      <tr><td class="mau">03.b/TT</td><td>Bảng kê giá trị khối lượng công việc đền bù, hỗ trợ, TĐC</td></tr>
+      <tr><td class="mau">03/QT</td><td>Bảng tính giá trị quyết toán hợp đồng giữa CĐT và nhà thầu (quyết toán A – B) <span class="tag chk">số hiệu cần đối chiếu bản gốc</span></td></tr>
+      <tr><td class="mau">04.a/TT · 04.a.nn/TT</td><td>Giấy đề nghị thanh toán vốn (bản nn: của CĐT, dự án tại nước ngoài)</td></tr>
+      <tr><td class="mau">04.b/TT</td><td>Giấy đề nghị thu hồi vốn (tạm ứng)</td></tr>
+      <tr><td class="mau">04.b.nn/TT</td><td>Giấy đề nghị thanh toán vốn của cơ quan chủ quản (dự án tại nước ngoài)</td></tr>
+      <tr><td class="mau">04.c/TT</td><td>Giấy đề nghị thu hồi vốn ứng trước</td></tr>
+      <tr><td class="mau">04.d/TT</td><td>Giấy rút dự toán ngân sách nhà nước</td></tr>
+      <tr><td class="mau">05.a/TT</td><td>Giấy rút vốn</td></tr>
+      <tr><td class="mau">05.b/TT · 05.c/TT · 05.d/TT · 05.e/TT</td><td>Ủy nhiệm chi · ủy nhiệm chi ngoại tệ · ủy nhiệm chi nộp thuế · ủy nhiệm chi trích TK ngoại tệ trả bằng loại tiền khác</td></tr>
+      <tr><td class="mau">06/TT</td><td>Giấy rút vốn kiêm thu NSNN (chi từ TK tạm giữ ngoại tệ)</td></tr>
+      <tr><td class="mau">07/TT</td><td>Giấy rút dự toán NSNN bằng ngoại tệ</td></tr>
+      <tr><td class="mau">08.a/SDTƯ</td><td>Báo cáo tổng hợp tình hình tạm ứng và thu hồi vốn tạm ứng (của CĐT, đơn vị làm BT)</td></tr>
+      <tr><td class="mau">08.b/SDTƯ</td><td>Báo cáo tổng hợp tình hình tạm ứng và thu hồi vốn tạm ứng (của cơ quan kiểm soát thanh toán)</td></tr>
+      <tr><td class="mau">09/QLDA</td><td>Bảng phân bổ chi phí QLDA đề nghị thanh toán hoàn tạm ứng chi phí QLDA</td></tr>
+      <tr><td class="mau">10/CT</td><td>Danh mục các dự án đầu tư công đề nghị cấp vốn (dự án bí mật BQP, BCA)</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="chuyen-tiep">
+  <h2>Chuyển tiếp và hiệu lực</h2>
+  <span class="src">Điều 54, 56</span>
+  <ul class="doc">
+    <li><b>Hiệu lực từ ngày ký 26/9/2025.</b> Bãi bỏ NĐ 99/2021/NĐ-CP (trừ trường hợp chuyển tiếp) và Điều 6 NĐ 125/2025/NĐ-CP. <span class="src">Đ56</span></li>
+    <li>Thủ tục tạm ứng, thu hồi tạm ứng, thanh toán KLHT phát sinh sau ngày hiệu lực thực hiện theo NĐ 254. <span class="src">Đ54 k1</span></li>
+    <li>Quyết toán theo niên độ (Mục 1 Chương III) áp dụng từ <b>quyết toán niên độ 2025</b>. <span class="src">Đ54 k2</span></li>
+    <li>Hồ sơ quyết toán dự án hoàn thành đã nộp cơ quan thẩm tra và hợp đồng kiểm toán độc lập đã ký trước ngày hiệu lực: thực hiện theo NĐ 99/2021/NĐ-CP. <span class="src">Đ54 k3</span></li>
+    <li>Văn bản dẫn chiếu được thay thế, sửa đổi thì áp dụng văn bản mới. <span class="src">Đ56 k3</span></li>
+  </ul>
+  <div class="note warn hot">Nghị định không có điều khoản riêng về thời hạn quá hạn cho khoản tạm ứng phát sinh trước 26/9/2025.</div>
+</section>
+
+<section class="s" id="van-ban">
+  <h2>Văn bản liên quan</h2>
+  <h3>Được Nghị định nêu số hiệu</h3>
+  <div class="tw"><table>
+    <thead><tr><th style="width:30%">Văn bản</th><th>Liên quan</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Luật Đầu tư công 58/2024/QH15, sửa đổi bởi Luật 90/2025/QH15</td><td>Căn cứ ban hành; phân bổ, kéo dài, ứng trước vốn</td></tr>
+      <tr><td class="k">Luật Ngân sách nhà nước 89/2025/QH15</td><td>Căn cứ; kiểm tra phân bổ, thời gian phân bổ, ứng trước dự toán, quyết toán niên độ</td></tr>
+      <tr><td class="k">Luật Xây dựng 50/2014/QH13, sửa đổi bởi Luật 62/2020/QH14</td><td>Mức tạm ứng tối đa HĐ xây dựng, HĐ xây dựng (Đ9 k1a, k3a)</td></tr>
+      <tr><td class="k">Luật Đấu thầu 22/2023/QH15, sửa đổi bởi Luật 37/2024/QH15</td><td>Bảo lãnh tạm ứng HĐ ≤ 01 tỷ theo thỏa thuận (Đ9 k2b)</td></tr>
+      <tr><td class="k">Luật Đất đai 31/2024/QH15</td><td>Gửi tiền BT không nhận, tranh chấp vào NHTM (Đ9 k6d; Đ53 k1d)</td></tr>
+      <tr><td class="k">Luật Bảo vệ bí mật nhà nước 29/2018/QH14</td><td>Dự án bí mật nhà nước (Đ14, 15)</td></tr>
+      <tr><td class="k">Thông tư 70/2024/TT-BTC ngày 01/10/2024</td><td>Mẫu 01/QĐ-QLDA, 02/QĐ-QLDA dự toán thu, chi QLDA (Đ8 k1đ)</td></tr>
+      <tr><td class="k">NĐ 99/2021/NĐ-CP ngày 11/11/2021</td><td>Bị bãi bỏ; còn áp dụng cho hồ sơ quyết toán đã nộp trước 26/9/2025 (Đ54 k3)</td></tr>
+      <tr><td class="k">NĐ 125/2025/NĐ-CP ngày 11/6/2025</td><td>Bãi bỏ Điều 6 (Đ56 k2b)</td></tr>
+      <tr><td class="k">NĐ 61/2018/NĐ-CP ngày 23/4/2018</td><td>Một cửa; Cổng DVC cấp bộ đến trước 01/3/2026 (Đ54 k4). <em>Đối chiếu 2026:</em> thay thế bởi <b>NĐ 118/2025/NĐ-CP</b> ngày 09/6/2025 (khoản 2 Điều 40 chốt đóng giao diện trước 01/3/2026).</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Được dẫn chiếu nhưng Nghị định không ghi số hiệu <span class="tag new">Đối chiếu văn bản hiệu lực 2026</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th style="width:38%">Nội dung dẫn chiếu trong NĐ 254</th><th style="width:30%">Văn bản hiện hành đối chiếu (ngoài NĐ)</th><th>Ghi chú áp dụng (theo Đ56 k3)</th></tr></thead>
+    <tbody>
+      <tr><td>Quy định của Chính phủ về thủ tục hành chính thuộc lĩnh vực KBNN (Đ5)</td><td class="k">NĐ 347/2025/NĐ-CP ngày 29/12/2025</td><td>Hiệu lực từ 01/01/2026, thay thế NĐ 11/2020/NĐ-CP. Đ1 đoạn 2 NĐ 347 dẫn chiếu ngược sang NĐ 254 với vốn ĐTC.</td></tr>
+      <tr><td>Hướng dẫn của Bộ Tài chính về đăng ký và sử dụng tài khoản tại KBNN (Đ5; Đ50 k6e)</td><td class="k">Thông tư 157/2025/TT-BTC ngày 31/12/2025</td><td>Hiệu lực từ 01/01/2026, thay thế Thông tư 18/2020/TT-BTC (và phần sửa đổi tại TT 41/2025/TT-BTC).</td></tr>
+      <tr><td>Pháp luật về xây dựng: mức tạm ứng tối đa của HĐ xây dựng (Đ9 k1a, k3a)</td><td class="k">NĐ 37/2015/NĐ-CP (sửa đổi bởi NĐ 50/2021, NĐ 35/2023)</td><td>Điều 18 quy định trần mức tạm ứng tối đa HĐ xây dựng (không vượt quá 30%–50% giá trị HĐ theo loại công việc).</td></tr>
+      <tr><td>Quy định của Chính phủ về ứng trước dự toán NSNN năm sau (Đ11 k1)</td><td class="k">Luật NSNN 89/2025/QH15 &amp; NĐ 73/2026/NĐ-CP</td><td>Quy định chi tiết thi hành một số điều của Luật Ngân sách nhà nước số 89/2025/QH15.</td></tr>
+      <tr><td>Nghị định của Chính phủ về quản lý, sử dụng vốn ODA, vốn vay ưu đãi (Đ3 k3)</td><td class="k">NĐ 242/2025/NĐ-CP (sửa đổi bởi NĐ 119/2026/NĐ-CP)</td><td>Ban hành 10/9/2025 (sửa đổi tháng 4/2026), quy định quản lý, sử dụng vốn ODA và vốn vay ưu đãi nước ngoài.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+</main>
+</div>
+<footer>
+  Tổng hợp từ bản ký số Nghị định 254/2025/NĐ-CP (112 trang, bản scan) bằng nhận dạng chữ; tên mẫu biểu đã chuẩn hóa theo phụ lục. Phần "Đối chiếu văn bản hiệu lực 2026" là dẫn chứng bổ sung ngoài văn bản Nghị định để thuận tiện tra cứu. Phiên bản HTML ngoại tuyến đã chuẩn hóa bảo mật (CSP SHA-256, không tải tài nguyên ngoài, không dùng innerHTML). Khi trích dẫn trong văn bản, đối chiếu nguyên văn bản gốc.
+</footer>
+<script>
+(function(){
+  'use strict';
+  var MAX_Q = 120;
+  var q = document.getElementById('q');
+  var secs = Array.prototype.slice.call(document.querySelectorAll('section.s'));
+  var rowsSelector = 'tbody tr, ul.doc>li, ol.doc>li, .kpi, .tl .row, .note';
+
+  function fold(t){
+    return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+  }
+
+  function clearMarks(root){
+    var marks = root.querySelectorAll('mark');
+    for (var i = 0; i < marks.length; i++) {
+      var m = marks[i];
+      var parent = m.parentNode;
+      if (!parent) continue;
+      while (m.firstChild) parent.insertBefore(m.firstChild, m);
+      parent.removeChild(m);
+    }
+    root.normalize();
+  }
+
+  function markMatches(el, v){
+    var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    var nodes = [];
+    var n;
+    while ((n = w.nextNode())) {
+      if (n.parentNode && n.parentNode.tagName === 'MARK') continue;
+      if (n.nodeValue && n.nodeValue.trim()) nodes.push(n);
+    }
+    for (var k = 0; k < nodes.length; k++) {
+      var node = nodes[k];
+      var orig = node.nodeValue;
+      var folded = fold(orig);
+      if (folded.indexOf(v) < 0) continue;
+      var map = [];
+      for (var ci = 0; ci < orig.length; ci++) {
+        var chFold = fold(orig.charAt(ci));
+        for (var j = 0; j < chFold.length; j++) map.push(ci);
+      }
+      map.push(orig.length);
+      var frag = document.createDocumentFragment();
+      var pos = 0;
+      var idx = 0;
+      var vLen = v.length;
+      while (idx <= folded.length - vLen) {
+        var hit = folded.indexOf(v, idx);
+        if (hit < 0) break;
+        var startOrig = map[hit];
+        var endOrig = map[hit + vLen];
+        if (startOrig > pos) frag.appendChild(document.createTextNode(orig.slice(pos, startOrig)));
+        var mk = document.createElement('mark');
+        mk.textContent = orig.slice(startOrig, endOrig);
+        frag.appendChild(mk);
+        pos = endOrig;
+        idx = hit + vLen;
+      }
+      if (pos < orig.length) frag.appendChild(document.createTextNode(orig.slice(pos)));
+      if (node.parentNode) node.parentNode.replaceChild(frag, node);
+    }
+  }
+
+  function topRows(sec){
+    var all = Array.prototype.slice.call(sec.querySelectorAll(rowsSelector));
+    var out = [];
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i], p = el.parentNode, nested = false;
+      while (p && p !== sec) {
+        if (p.matches && p.matches(rowsSelector)) { nested = true; break; }
+        p = p.parentNode;
+      }
+      if (!nested) out.push(el);
+    }
+    return out;
+  }
+
+  var timer = null;
+  function run(){
+    var raw = q ? q.value.slice(0, MAX_Q) : '';
+    if (q && q.value.length > MAX_Q) q.value = raw;
+    var v = fold(raw.trim());
+    for (var i = 0; i < secs.length; i++) {
+      var s = secs[i];
+      clearMarks(s);
+      var rows = topRows(s);
+      if (!v) {
+        s.classList.remove('hide');
+        for (var r0 = 0; r0 < rows.length; r0++) rows[r0].classList.remove('hide');
+        continue;
+      }
+      var any = false;
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        if (fold(row.textContent).indexOf(v) >= 0) {
+          any = true;
+          row.classList.remove('hide');
+          markMatches(row, v);
+        } else {
+          row.classList.add('hide');
+        }
+      }
+      var h2 = s.querySelector('h2');
+      if (!any && h2 && fold(h2.textContent).indexOf(v) >= 0) {
+        any = true;
+        for (var r2 = 0; r2 < rows.length; r2++) rows[r2].classList.remove('hide');
+        markMatches(h2, v);
+      }
+      s.classList.toggle('hide', !any);
+    }
+  }
+
+  if (q) {
+    q.setAttribute('maxlength', String(MAX_Q));
+    q.addEventListener('input', function(){
+      clearTimeout(timer);
+      timer = setTimeout(run, 150);
+    });
+  }
+
+  var pr = document.getElementById('pr');
+  if (pr) pr.addEventListener('click', function(){ window.print(); });
+
+  var nb = document.getElementById('nhay');
+  var KEY = 'nd254_nhay';
+  function readPref(){
+    try {
+      var val = window.localStorage.getItem(KEY);
+      return (val === '1' || val === '0') ? val : null;
+    } catch (_) { return null; }
+  }
+  function writePref(val){
+    if (val !== '1' && val !== '0') return;
+    try { window.localStorage.setItem(KEY, val); } catch (_) {}
+  }
+  var saved = readPref();
+  var on = saved === null
+    ? !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    : saved === '1';
+  function setNhay(v){
+    on = Boolean(v);
+    document.body.classList.toggle('nhay', on);
+    if (nb) {
+      nb.setAttribute('aria-pressed', on ? 'true' : 'false');
+      nb.textContent = on ? 'Tắt nhấp nháy' : 'Bật nhấp nháy';
+    }
+    writePref(on ? '1' : '0');
+  }
+  setNhay(on);
+  if (nb) nb.addEventListener('click', function(){ setNhay(!on); });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll('nav.toc a'));
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function(es){
+      for (var i = 0; i < es.length; i++) {
+        if (es[i].isIntersecting) {
+          var id = '#' + es[i].target.id;
+          for (var j = 0; j < links.length; j++) {
+            links[j].classList.toggle('on', links[j].getAttribute('href') === id);
+          }
+        }
+      }
+    }, { rootMargin: '-80px 0px -70% 0px' });
+    for (var k = 0; k < secs.length; k++) io.observe(secs[k]);
+  }
+})();
+</script>
+</body>
+</html>

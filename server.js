@@ -35,9 +35,25 @@ const DEFAULT_ADMIN_EMAIL = 'dzungnguyen1703@gmail.com';
 const CHUNK_TYPES = ['meta', 'projects', 'vouchers', 'advances', 'compare'];
 const ALL_UNIT_IDS = ['nv1', 'gd1', 'gd2', 'gd3', 'gd4', 'gd5', 'gd6', 'gd7'];
 const ALL_UPLOAD_TYPES = ['khv', 'dtkb', 'gdn', 'advances', 'tabmis', 'thbc'];
+export const ALL_TAB_KEYS = ['dashboard', 'reports', 'advances', 'reconcile', 'docs', 'process', 'demo'];
+export const ROLE_DEFAULT_TABS = {
+  admin: [...ALL_TAB_KEYS],
+  aggregator: ['dashboard', 'reports', 'advances', 'reconcile', 'docs', 'process'],
+  specialist: ['dashboard', 'reports', 'advances', 'reconcile', 'docs', 'process'],
+  leader: ['dashboard', 'reports', 'advances', 'docs'],
+};
 const MAX_BACKUPS_PER_YEAR = 5;
 const STAGE_TTL_MS = 30 * 60 * 1000;
 const MAX_STAGED_ITEMS = 15;
+
+export function getAllowedTabsForUser(role, extraTabs = []) {
+  if (role === 'admin') return [...ALL_TAB_KEYS];
+  const base = ROLE_DEFAULT_TABS[role] || ROLE_DEFAULT_TABS.specialist;
+  const extras = Array.isArray(extraTabs)
+    ? extraTabs.map((t) => String(t).trim().toLowerCase()).filter((t) => ALL_TAB_KEYS.includes(t))
+    : [];
+  return Array.from(new Set([...base, ...extras]));
+}
 
 function canUserUpload(user, type) {
   if (!user) return false;
@@ -218,7 +234,7 @@ let accessCache = { data: null, expiresAt: 0 };
 const loginLogThrottle = new Map();
 const normEmail = (e) => String(e || '').trim().toLowerCase();
 
-function normalizeUsersList(raw) {
+export function normalizeUsersList(raw) {
   const map = new Map();
   if (raw && Array.isArray(raw.users)) {
     for (const u of raw.users) {
@@ -234,12 +250,21 @@ function normalizeUsersList(raw) {
         const rawUp = Array.isArray(u.allowedUploads) ? u.allowedUploads : ['khv', 'dtkb'];
         allowedUploads = Array.from(new Set(rawUp.map((x) => String(x).trim().toLowerCase()).filter((x) => ALL_UPLOAD_TYPES.includes(x))));
       }
+      const roleDefaults = ROLE_DEFAULT_TABS[role] || ROLE_DEFAULT_TABS.specialist;
+      const extraTabs = role === 'admin'
+        ? []
+        : Array.from(new Set(
+            (Array.isArray(u.extraTabs) ? u.extraTabs : [])
+              .map((x) => String(x).trim().toLowerCase())
+              .filter((x) => ALL_TAB_KEYS.includes(x) && !roleDefaults.includes(x))
+          ));
       map.set(email, {
         email,
         name: String(u.name || email.split('@')[0]).slice(0, 120),
         role,
         units: role === 'admin' || role === 'leader' || role === 'aggregator' ? ['ALL'] : (units.length ? units : ['nv1']),
         allowedUploads,
+        extraTabs,
         active: u.active !== false,
       });
     }
@@ -256,6 +281,7 @@ function normalizeUsersList(raw) {
         role: isAdm ? 'admin' : 'specialist',
         units: isAdm ? ['ALL'] : ['nv1'],
         allowedUploads: isAdm ? [...ALL_UPLOAD_TYPES] : [],
+        extraTabs: [],
         active: true,
       });
     }
@@ -267,6 +293,7 @@ function normalizeUsersList(raw) {
     role: 'admin',
     units: ['ALL'],
     allowedUploads: [...ALL_UPLOAD_TYPES],
+    extraTabs: [],
     active: true,
   });
   return Array.from(map.values());
@@ -323,6 +350,7 @@ async function authenticateRequest(req) {
       { status: 403 }
     );
   }
+  const extraTabs = entry.role === 'admin' ? [] : (Array.isArray(entry.extraTabs) ? entry.extraTabs : []);
   const user = {
     uid: decoded.sub,
     email,
@@ -330,6 +358,8 @@ async function authenticateRequest(req) {
     role: entry.role,
     units: entry.units,
     allowedUploads: entry.role === 'admin' ? [...ALL_UPLOAD_TYPES] : (entry.allowedUploads || []),
+    extraTabs,
+    allowedTabs: getAllowedTabsForUser(entry.role, extraTabs),
     isAdmin: entry.role === 'admin',
     isAggregator: entry.role === 'aggregator',
     isLeader: entry.role === 'leader',
@@ -381,10 +411,13 @@ export function scopeDatasetForUser(merged, user) {
   };
 
   if (isLeader) {
+    const canViewReconcile = Array.isArray(user.allowedTabs)
+      ? user.allowedTabs.includes('reconcile')
+      : (Array.isArray(user.extraTabs) && user.extraTabs.includes('reconcile'));
     return {
       ...baseSanitized,
-      compareNotes: {},
-      cross_year_vouchers: [],
+      compareNotes: canViewReconcile ? (merged.compareNotes || {}) : {},
+      cross_year_vouchers: canViewReconcile ? (merged.cross_year_vouchers || []) : [],
       advance_pending: undefined,
       advance_audit_events: undefined,
     };
@@ -662,7 +695,9 @@ function serveStatic(req, res, pathname) {
   const pubDir = path.join(__dirname, 'public');
   const rel = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   let filePath = path.resolve(pubDir, rel);
-  if (!filePath.startsWith(pubDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+  if (filePath !== pubDir && (!filePath.startsWith(pubDir + path.sep) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory())) {
+    filePath = path.join(pubDir, 'index.html');
+  } else if (filePath === pubDir) {
     filePath = path.join(pubDir, 'index.html');
   }
   const ext = path.extname(filePath);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { processDTKBFiles } from '../lib/processors.js';
-import { scopeDatasetForUser } from '../server.js';
+import { scopeDatasetForUser, normalizeUsersList, getAllowedTabsForUser, ROLE_DEFAULT_TABS } from '../server.js';
 
 const NV1_PATH = '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/4d1cdd28-57a2-48bc-a02b-97d1e359f2a4/scratch/nv1.xlsx';
 
@@ -36,6 +36,15 @@ test('scopeDatasetForUser exposes gd3 unit and restricts Tabmis reconciliation d
   assert.equal(leaderView.advance_pending, undefined);
   assert.equal(leaderView.projects.length, 2);
 
+  const leaderWithReconcile = scopeDatasetForUser(ds, {
+    role: 'leader', isAdmin: false, isLeader: true, isAggregator: false, isSpecialist: false, units: ['ALL'],
+    extraTabs: ['reconcile'], allowedTabs: getAllowedTabsForUser('leader', ['reconcile']),
+  });
+  assert.deepEqual(leaderWithReconcile.tabmis, {});
+  assert.equal(leaderWithReconcile.tabmisMeta, undefined);
+  assert.equal(leaderWithReconcile.compareNotes['100'].text, 'Ghi chú');
+  assert.equal(leaderWithReconcile.cross_year_vouchers.length, 1);
+
   const gd3View = scopeDatasetForUser(ds, { role: 'specialist', isAdmin: false, isLeader: false, isAggregator: false, isSpecialist: true, units: ['gd3'] });
   assert.deepEqual(gd3View.projects.map((p) => p.code), ['200']);
   assert.deepEqual(gd3View.tabmis, {});
@@ -45,6 +54,29 @@ test('scopeDatasetForUser exposes gd3 unit and restricts Tabmis reconciliation d
   assert.equal(adminView.tabmisMeta.ckcTotalVnd, 100);
   assert.ok(adminView.tabmisOda['gd4|7975392|53']);
   assert.equal(adminView.advance_pending.missingHmTm.length, 1);
+});
+
+test('normalizeUsersList and getAllowedTabsForUser manage optional extraTabs safely', () => {
+  const users = normalizeUsersList({
+    users: [
+      { email: 'lead@example.com', role: 'leader', extraTabs: ['dashboard', 'docs', 'reconcile', 'demo', 'bogus', 'demo'] },
+      { email: 'spec@example.com', role: 'specialist', units: ['gd1'], extraTabs: ['reports', 'demo'] },
+      { email: 'adm@example.com', role: 'admin', extraTabs: ['demo'] },
+    ],
+  });
+  const lead = users.find((u) => u.email === 'lead@example.com');
+  const spec = users.find((u) => u.email === 'spec@example.com');
+  const adm = users.find((u) => u.email === 'adm@example.com');
+  assert.deepEqual(lead.extraTabs, ['reconcile', 'demo']);
+  assert.deepEqual(spec.extraTabs, ['demo']);
+  assert.deepEqual(adm.extraTabs, []);
+  assert.ok(ROLE_DEFAULT_TABS.leader.includes('docs'));
+  assert.ok(!ROLE_DEFAULT_TABS.leader.includes('reconcile'));
+  const leadTabs = getAllowedTabsForUser('leader', lead.extraTabs);
+  assert.ok(leadTabs.includes('docs'));
+  assert.ok(leadTabs.includes('reconcile'));
+  assert.ok(leadTabs.includes('demo'));
+  assert.ok(!leadTabs.includes('process'));
 });
 
 test('processDTKBFiles extracts advanceVouchers with ngayCT, loai, tk, signed amtVnd and c302Summary', { skip: !fs.existsSync(NV1_PATH) }, () => {
