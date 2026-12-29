@@ -301,6 +301,26 @@ export function normalizeUsersList(raw) {
   return Array.from(map.values());
 }
 
+export const DASHBOARD_CHART_KEYS = ['stack', 'source', 'timeseries', 'pct', 'highlights', 'heatmap', 'unitComp', 'slowProjects'];
+export const DEFAULT_DASHBOARD_VISIBILITY = Object.freeze({
+  stack: true,
+  source: true,
+  timeseries: true,
+  pct: true,
+  highlights: true,
+  heatmap: true,
+  unitComp: true,
+  slowProjects: true,
+});
+
+export function normalizeDashboardVisibility(raw) {
+  const out = {};
+  for (const k of DASHBOARD_CHART_KEYS) {
+    out[k] = raw && typeof raw === 'object' && typeof raw[k] === 'boolean' ? raw[k] : true;
+  }
+  return out;
+}
+
 export function normalizeReportSources(list) {
   if (!Array.isArray(list)) return [...DEFAULT_REPORT_SOURCES];
   const cleaned = Array.from(new Set(list.map((x) => cleanText(x).replace(/^0+/, '')).filter((x) => /^\d{1,4}$/.test(x) && x !== '0')));
@@ -315,7 +335,8 @@ async function getAccessControl() {
   const allowedReportSources = Array.isArray(raw?.allowedReportSources) && raw.allowedReportSources.length
     ? normalizeReportSources(raw.allowedReportSources)
     : [...DEFAULT_REPORT_SOURCES];
-  const data = { users, allowedReportSources, updatedAt: raw?.updatedAt || new Date().toISOString() };
+  const dashboardVisibility = normalizeDashboardVisibility(raw?.dashboardVisibility);
+  const data = { users, allowedReportSources, dashboardVisibility, updatedAt: raw?.updatedAt || new Date().toISOString() };
   if (!raw || !Array.isArray(raw.users)) {
     await fsSet('accessControl', 'settings', data);
   }
@@ -1085,7 +1106,11 @@ export function createAppServer() {
         const year = Number(dsMatch[1]);
         const [chunks, ac] = await Promise.all([loadYearChunks(year), getAccessControl()]);
         if (!chunks) return sendJson(req, res, 404, { error: `Chưa có dữ liệu cho niên độ ${year}.` });
-        chunks.meta.meta = { ...(chunks.meta.meta || {}), report_sources: ac.allowedReportSources || [...DEFAULT_REPORT_SOURCES] };
+        chunks.meta.meta = {
+          ...(chunks.meta.meta || {}),
+          report_sources: ac.allowedReportSources || [...DEFAULT_REPORT_SOURCES],
+          dashboard_visibility: normalizeDashboardVisibility(ac.dashboardVisibility),
+        };
         return sendJson(req, res, 200, scopeDatasetForUser(mergeChunks(chunks), user));
       }
 
@@ -1164,12 +1189,48 @@ export function createAppServer() {
         const data = {
           users,
           allowedReportSources: prevAc.allowedReportSources || [...DEFAULT_REPORT_SOURCES],
+          dashboardVisibility: normalizeDashboardVisibility(prevAc.dashboardVisibility),
           updatedAt: new Date().toISOString(),
         };
         await fsSet('accessControl', 'settings', data);
         accessCache = { data, expiresAt: Date.now() + 30_000 };
         await logAudit({ action: 'UPDATE_ACCESS', actorEmail: user.email, actorRole: user.role, target: 'accessControl/settings', summary: `Cập nhật ${users.length} tài khoản RBAC` });
         return sendJson(req, res, 200, { ok: true, accessControl: data });
+      }
+
+      if (m === 'GET' && p === '/api/admin/dashboard-visibility') {
+        if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được xem cấu hình hiển thị biểu đồ.' });
+        const ac = await getAccessControl();
+        return sendJson(req, res, 200, {
+          dashboardVisibility: normalizeDashboardVisibility(ac.dashboardVisibility),
+          defaults: { ...DEFAULT_DASHBOARD_VISIBILITY },
+        });
+      }
+
+      if (m === 'PUT' && p === '/api/admin/dashboard-visibility') {
+        if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được bật/tắt biểu đồ cho các tài khoản khác.' });
+        const body = JSON.parse((await readBodyBuffer(req, 1024 * 32)).toString('utf8') || '{}');
+        const prevAc = await getAccessControl();
+        const dashboardVisibility = normalizeDashboardVisibility(body.dashboardVisibility);
+        const data = {
+          users: prevAc.users,
+          allowedReportSources: prevAc.allowedReportSources || [...DEFAULT_REPORT_SOURCES],
+          dashboardVisibility,
+          updatedAt: new Date().toISOString(),
+        };
+        await fsSet('accessControl', 'settings', data);
+        accessCache = { data, expiresAt: Date.now() + 30_000 };
+        const hiddenKeys = DASHBOARD_CHART_KEYS.filter((k) => !dashboardVisibility[k]);
+        await logAudit({
+          action: 'UPDATE_DASHBOARD_VISIBILITY',
+          actorEmail: user.email,
+          actorRole: user.role,
+          target: 'accessControl/settings',
+          summary: hiddenKeys.length
+            ? `Ẩn ${hiddenKeys.length}/${DASHBOARD_CHART_KEYS.length} biểu đồ Tab 1 với TK khác: [${hiddenKeys.join(', ')}]`
+            : `Hiển thị đầy đủ ${DASHBOARD_CHART_KEYS.length}/${DASHBOARD_CHART_KEYS.length} biểu đồ Tab 1`,
+        });
+        return sendJson(req, res, 200, { ok: true, dashboardVisibility });
       }
 
       if (m === 'GET' && p === '/api/admin/report-sources') {
@@ -1189,6 +1250,7 @@ export function createAppServer() {
         const data = {
           users: prevAc.users,
           allowedReportSources,
+          dashboardVisibility: normalizeDashboardVisibility(prevAc.dashboardVisibility),
           updatedAt: new Date().toISOString(),
         };
         await fsSet('accessControl', 'settings', data);

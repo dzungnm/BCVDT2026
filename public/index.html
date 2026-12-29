@@ -191,7 +191,19 @@
           <button data-goto-tab="reconcile" class="btn-link" style="color:#9f1239;" type="button">Xem chi tiết đối chiếu →</button>
         </div>
 
-        <div class="card">
+        <div id="dash-admin-vis-bar" class="dash-admin-vis-bar hidden hide-in-present">
+          <div class="row-wrap" style="gap:6px;">
+            <strong>Hiển thị biểu đồ Tab 1 cho TK khác:</strong>
+            <span id="dash-vis-summary" class="text-muted">8/8 đang bật</span>
+            <div id="dash-vis-chips" class="row-wrap" style="gap:5px;"></div>
+          </div>
+          <div class="row-wrap" style="gap:6px;">
+            <button id="btn-dash-vis-all-on" class="btn-xs" type="button">Hiện tất cả</button>
+            <button id="btn-dash-vis-all-off" class="btn-xs" type="button">Ẩn tất cả</button>
+          </div>
+        </div>
+
+        <div id="dash-card-stack" class="card">
           <div class="row-between" style="margin-bottom:10px;gap:10px;flex-wrap:wrap;">
             <div>
               <strong id="dash-stack-title">Số liệu giải ngân theo Chủ đầu tư (Top 10 theo KHV)</strong>
@@ -204,18 +216,22 @@
               </div>
               <label class="chk-lbl" style="font-size:11.5px;"><input type="checkbox" id="dash-stack-group-other" checked /><span>Gộp CĐT còn lại</span></label>
               <span id="chart-unit-lbl-1" class="text-muted" style="font-size:11px;">ĐVT: Triệu đồng</span>
+              <button class="dash-vis-toggle-btn hidden hide-in-present" data-dash-vis-key="stack" type="button">👁 Đang hiện</button>
             </div>
           </div>
           <div class="chart-box-lg"><canvas id="chart-investor-stack"></canvas></div>
         </div>
 
-        <div class="card">
+        <div id="dash-card-source" class="card">
           <div class="row-between" style="margin-bottom:10px;">
             <div>
               <strong>Cơ cấu nguồn vốn — So sánh Kế hoạch vốn &amp; Giải ngân</strong>
               <div id="source-donut-note" class="text-muted" style="font-size:11px;">Bấm vào lát biểu đồ hoặc dòng nguồn bên cạnh (hoặc chọn bộ lọc ở trên) để đồng bộ cả 2 vòng tròn.</div>
             </div>
-            <button id="btn-clear-src-filter" class="btn-xs hidden" type="button">✕ Xem tất cả nguồn</button>
+            <div class="row-wrap" style="gap:6px;align-items:center;">
+              <button id="btn-clear-src-filter" class="btn-xs hidden" type="button">✕ Xem tất cả nguồn</button>
+              <button class="dash-vis-toggle-btn hidden hide-in-present" data-dash-vis-key="source" type="button">👁 Đang hiện</button>
+            </div>
           </div>
           <div class="grid grid-2-1" style="align-items:center;">
             <div class="donut-pair">
@@ -232,48 +248,56 @@
           </div>
         </div>
 
-        <div class="card">
+        <div id="dash-card-timeseries" class="card">
           <div class="row-between" style="margin-bottom:10px;">
             <div>
               <strong>Tiến độ theo thời gian (Lưu mốc báo cáo)</strong>
               <div class="text-muted" style="font-size:11px;">Theo dõi biến động theo ngày/tuần so với mục tiêu 95%.</div>
             </div>
-            <div class="row-wrap hide-in-present">
+            <div class="row-wrap hide-in-present" style="align-items:center;">
               <input id="snap-date-input" type="text" placeholder="dd/mm/yyyy" class="inp inp-sm" style="width:110px;" />
               <button id="btn-save-snap" class="btn btn-teal" type="button">+ Lưu mốc</button>
+              <button class="dash-vis-toggle-btn hidden hide-in-present" data-dash-vis-key="timeseries" type="button">👁 Đang hiện</button>
             </div>
           </div>
           <div class="chart-box-md"><canvas id="chart-timeseries"></canvas></div>
           <div id="snap-list" class="row-wrap hide-in-present" style="margin-top:10px;"></div>
         </div>
 
-        <div class="grid grid-2-1">
-          <div class="card">
+        <div id="dash-row-pct-highlights" class="grid grid-2-1">
+          <div id="dash-card-pct" class="card">
             <div class="row-between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap;">
               <div>
                 <strong>B. Xếp hạng Tỷ lệ giải ngân (%) theo CĐT (Top 10)</strong>
                 <div id="dash-pct-sub" class="text-muted" style="font-size:11px;">Lọc bỏ CĐT vốn nhỏ dưới ngưỡng · Xanh ≥80% · Teal ≥50% · Cam &lt;50%</div>
               </div>
-              <label class="row-wrap" style="font-size:11.5px;gap:6px;">
-                <span class="text-muted">Ngưỡng KHV ≥</span>
-                <input id="dash-pct-min-khv" type="range" min="0" max="100" step="5" value="30" style="width:96px;" />
-                <strong id="dash-pct-min-lbl" class="tabular-nums">30 tỷ</strong>
-              </label>
+              <div class="row-wrap" style="gap:8px;align-items:center;">
+                <label class="row-wrap" style="font-size:11.5px;gap:6px;">
+                  <span class="text-muted">Ngưỡng KHV ≥</span>
+                  <input id="dash-pct-min-khv" type="range" min="0" max="100" step="5" value="30" style="width:96px;" />
+                  <strong id="dash-pct-min-lbl" class="tabular-nums">30 tỷ</strong>
+                </label>
+                <button class="dash-vis-toggle-btn hidden hide-in-present" data-dash-vis-key="pct" type="button">👁 Đang hiện</button>
+              </div>
             </div>
             <div class="chart-box"><canvas id="chart-investor-pct"></canvas></div>
           </div>
-          <div class="card">
-            <strong style="display:block;margin-bottom:10px;">Điểm nhấn điều hành</strong>
+          <div id="dash-card-highlights" class="card">
+            <div class="row-between" style="margin-bottom:10px;">
+              <strong>Điểm nhấn điều hành</strong>
+              <button class="dash-vis-toggle-btn hidden hide-in-present" data-dash-vis-key="highlights" type="button">👁 Đang hiện</button>
+            </div>
             <div id="dash-highlights" class="section-stack" style="gap:10px;"></div>
           </div>
         </div>
 
-        <div class="card-flush">
+        <div id="dash-card-heatmap" class="card-flush">
           <div class="card-head">
             <div>
               <strong>Thẻ xếp hạng Heatmap theo Nguồn vốn</strong>
               <div class="text-muted" style="font-size:11px;">Xanh đậm ≥80% · Teal 50–79% · Vàng 25–49% · Đỏ nhạt &lt;25% · Xám: Không có KHV</div>
             </div>
+            <button class="dash-vis-toggle-btn hidden hide-in-present" data-dash-vis-key="heatmap" type="button">👁 Đang hiện</button>
           </div>
           <div class="table-wrap-sm">
             <table class="data-table">
@@ -298,8 +322,9 @@
           <div class="row-between" style="margin-bottom:10px;">
             <div>
               <strong>So sánh tiến độ giải ngân giữa các đơn vị (NV1 &amp; các PGD)</strong>
-              <div class="text-muted" style="font-size:11px;">Tổng hợp toàn bộ dự án theo đơn vị quản lý (lọc theo niên độ hiện hành).</div>
+              <div class="text-muted" style="font-size:11px;">Nguyên tắc: Thanh toán ở đơn vị nào thì kế hoạch vốn của dự án đó tính về đơn vị đó (không tính trùng KHV giữa NV1 và PGD).</div>
             </div>
+            <button class="dash-vis-toggle-btn hidden hide-in-present" data-dash-vis-key="unitComp" type="button">👁 Đang hiện</button>
           </div>
           <div class="grid grid-2-1">
             <div class="chart-box-md"><canvas id="chart-unit-comp"></canvas></div>
@@ -307,16 +332,20 @@
               <table class="data-table">
                 <thead><tr><th>Đơn vị</th><th class="center">Số DA</th><th class="num">KHV</th><th class="num">Đã GN</th><th class="num">Tỷ lệ</th></tr></thead>
                 <tbody id="unit-comp-tbody"></tbody>
+                <tfoot id="unit-comp-tfoot"></tfoot>
               </table>
             </div>
           </div>
         </div>
 
         <!-- Top 10 Dự án tồn KHV lớn / giải ngân chậm -->
-        <div class="card-flush">
+        <div id="dash-card-slow-projects" class="card-flush">
           <div class="card-head card-head-amber">
             <strong>Top 10 dự án tồn KHV lớn / giải ngân chậm (&lt; 50%)</strong>
-            <span class="text-muted" style="font-size:11px;">Ưu tiên đôn đốc giải ngân</span>
+            <div class="row-wrap" style="gap:8px;align-items:center;">
+              <span class="text-muted" style="font-size:11px;">Ưu tiên đôn đốc giải ngân</span>
+              <button class="dash-vis-toggle-btn hidden hide-in-present" data-dash-vis-key="slowProjects" type="button">👁 Đang hiện</button>
+            </div>
           </div>
           <div class="table-wrap-sm">
             <table class="data-table">

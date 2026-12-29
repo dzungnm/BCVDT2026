@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { processDTKBFiles, classifySourceCode, DEFAULT_REPORT_SOURCES, buildDcReview, processTabmisFiles } from '../lib/processors.js';
-import { scopeDatasetForUser, normalizeUsersList, getAllowedTabsForUser, ROLE_DEFAULT_TABS, syncDisbursementsFromVouchers, normalizeReportSources } from '../server.js';
+import { scopeDatasetForUser, normalizeUsersList, getAllowedTabsForUser, ROLE_DEFAULT_TABS, syncDisbursementsFromVouchers, normalizeReportSources, DASHBOARD_CHART_KEYS, DEFAULT_DASHBOARD_VISIBILITY, normalizeDashboardVisibility } from '../server.js';
 
 const NV1_PATH = '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/4d1cdd28-57a2-48bc-a02b-97d1e359f2a4/scratch/nv1.xlsx';
 
@@ -273,4 +273,53 @@ test('v2.7: buildDcReview flags excluded sources, cap!=2, cross-year, and projec
   const noDc = syncDisbursementsFromVouchers(projects, vouchers, 2026, { mode: 'khv-sync', allowedSources: DEFAULT_REPORT_SOURCES, applyDc: false });
   assert.equal(noDc.projects.find((p) => p.code === '8169700').tt26, 571.134);
   assert.equal(noDc.projects.find((p) => p.code === '8195493').tt26, 14655.4485);
+});
+
+test('v2.8: normalizeDashboardVisibility keeps known booleans, defaults missing/invalid keys to true, and strips unknown keys', () => {
+  const def = normalizeDashboardVisibility(null);
+  assert.deepEqual(def, DEFAULT_DASHBOARD_VISIBILITY);
+  assert.equal(Object.keys(def).length, DASHBOARD_CHART_KEYS.length);
+
+  const custom = normalizeDashboardVisibility({ stack: false, unitComp: false, heatmap: 'no', extraHack: false });
+  assert.equal(custom.stack, false);
+  assert.equal(custom.unitComp, false);
+  assert.equal(custom.heatmap, true);
+  assert.equal(custom.source, true);
+  assert.equal('extraHack' in custom, false);
+});
+
+test('v2.8: computeUnitComparison attributes shared KHV to the unit where payment occurred without double-counting', () => {
+  const appSrc = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const m = appSrc.match(/function computeUnitComparison\(\) \{[\s\S]*?\n\}/);
+  assert.ok(m, 'computeUnitComparison must exist in public/app.js');
+  const fn = new Function('state', 'TREASURY_UNIT_NAMES', 'projKey', `${m[0]}; return computeUnitComparison();`);
+  const rows = fn(
+    {
+      projects: [
+        { unit: 'nv1', code: '100', khv26: 1000, khv25: 0, tt26: 400, tt25: 0 },
+        { unit: 'nv1', code: '200', khv26: 500, khv25: 100, tt26: 250, tt25: 0 },
+        { unit: 'gd4', code: '200', khv26: 0, khv25: 0, tt26: 300, tt25: 100 },
+        { unit: 'gd1', code: '300', khv26: 550, khv25: 0, tt26: 550, tt25: 0, linkedFromKhvLedger: true },
+        { unit: 'nv1', code: '400', khv26: 200, khv25: 0, tt26: 0, tt25: 0 },
+        { unit: 'gd2', code: '400', khv26: 0, khv25: 0, tt26: 0, tt25: 0 }, // no payment at gd2 -> KHV stays in nv1
+        { unit: 'nv1', code: '500', khv26: 300, khv25: 0, tt26: 0, tt25: 0 },
+        { unit: 'gd5', code: '500', khv26: 0, khv25: 0, tt26: 100, tt25: 0 },
+        { unit: 'gd6', code: '500', khv26: 0, khv25: 0, tt26: 200, tt25: 0 },
+      ],
+      manualAdj: {},
+    },
+    { nv1: 'NV1', gd1: 'GD1', gd2: 'GD2', gd4: 'GD4', gd5: 'GD5', gd6: 'GD6' },
+    (p) => `${p.unit}|${p.code}`
+  );
+  const byU = Object.fromEntries(rows.map((r) => [r.unit, r]));
+  assert.equal(byU.nv1.khv, 1200);
+  assert.equal(byU.nv1.tt, 400);
+  assert.equal(byU.nv1.cnt, 2);
+  assert.equal(byU.gd4.khv, 600);
+  assert.equal(byU.gd4.tt, 400);
+  assert.equal(byU.gd1.khv, 550);
+  assert.equal(byU.gd2.khv, 0);
+  assert.equal(byU.gd5.khv, 100);
+  assert.equal(byU.gd6.khv, 200);
+  assert.equal(rows.reduce((s, r) => s + r.khv, 0), 2650);
 });

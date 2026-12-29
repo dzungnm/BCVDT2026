@@ -60,6 +60,17 @@ const KHV_SRC_LABELS = {
   '66': 'TPCP xanh (66)',
   '69': 'Dự phòng (69)',
 };
+const DASHBOARD_CHART_META = [
+  { key: 'stack', label: 'A/C. Top 10 CĐT', cardId: 'dash-card-stack' },
+  { key: 'source', label: 'Cơ cấu nguồn vốn', cardId: 'dash-card-source' },
+  { key: 'timeseries', label: 'Tiến độ thời gian', cardId: 'dash-card-timeseries' },
+  { key: 'pct', label: 'B. Top 10 % GN', cardId: 'dash-card-pct' },
+  { key: 'highlights', label: 'Điểm nhấn ĐH', cardId: 'dash-card-highlights' },
+  { key: 'heatmap', label: 'Heatmap nguồn', cardId: 'dash-card-heatmap' },
+  { key: 'unitComp', label: 'So sánh đơn vị', cardId: 'dash-unit-comp-card' },
+  { key: 'slowProjects', label: 'Top 10 DA chậm', cardId: 'dash-card-slow-projects' },
+];
+const DEFAULT_DASHBOARD_VISIBILITY = Object.freeze(Object.fromEntries(DASHBOARD_CHART_META.map((c) => [c.key, true])));
 const UPLOAD_TYPE_META = [
   { key: 'khv', label: 'KHV' },
   { key: 'dtkb', label: 'ĐTKB' },
@@ -178,6 +189,7 @@ const state = {
   dashGroupOther: true,
   dashPctMinKhvBillion: 30,
   reportSources: [...DEFAULT_REPORT_SOURCES],
+  dashboardVisibility: { ...DEFAULT_DASHBOARD_VISIBILITY },
   demoApprovals: [
     { id: 'dm1', unit: 'PGD số 1', title: 'Báo cáo ĐTC Xã Thành Công (M=4, Nguồn 44)', amt: 2450, status: 'pending' },
     { id: 'dm2', unit: 'PGD số 4', title: 'Báo cáo vốn sửa chữa trường học xã (M=4, Nguồn 12)', amt: 860, status: 'pending' },
@@ -496,16 +508,147 @@ function getInvestorTotals(hideZero = true, filterFn = null) {
   }));
 }
 
+function normalizeClientDashVis(raw) {
+  const out = {};
+  for (const c of DASHBOARD_CHART_META) {
+    out[c.key] = raw && typeof raw === 'object' && typeof raw[c.key] === 'boolean' ? raw[c.key] : true;
+  }
+  return out;
+}
+
+function applyDashboardVisibility() {
+  const isAdmin = Boolean(state.user?.isAdmin && !OFFLINE);
+  const vis = normalizeClientDashVis(state.dashboardVisibility);
+  state.dashboardVisibility = vis;
+
+  const bar = document.getElementById('dash-admin-vis-bar');
+  const chipsWrap = document.getElementById('dash-vis-chips');
+  const sumEl = document.getElementById('dash-vis-summary');
+  const onCount = DASHBOARD_CHART_META.filter((c) => vis[c.key]).length;
+  if (bar) bar.classList.toggle('hidden', !isAdmin);
+  if (sumEl) sumEl.textContent = `${onCount}/${DASHBOARD_CHART_META.length} đang bật`;
+  if (chipsWrap && isAdmin) {
+    chipsWrap.innerHTML = DASHBOARD_CHART_META.map((c) => {
+      const on = vis[c.key];
+      return `<button type="button" class="dash-vis-chip ${on ? '' : 'is-off'}" data-dash-vis-chip="${escapeHtml(c.key)}" title="Bấm để ${on ? 'ẩn' : 'hiện'} với các tài khoản khác">${on ? '👁' : '🙈'} ${escapeHtml(c.label)}</button>`;
+    }).join('');
+    chipsWrap.querySelectorAll('[data-dash-vis-chip]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const k = btn.dataset.dashVisChip;
+        saveDashboardVisibility({ ...state.dashboardVisibility, [k]: !state.dashboardVisibility[k] }, k);
+      });
+    });
+  }
+
+  for (const c of DASHBOARD_CHART_META) {
+    const card = document.getElementById(c.cardId);
+    const on = vis[c.key];
+    if (card) {
+      if (isAdmin) {
+        // Admin always sees every card (dashed/faded when off) so they can inspect & re-enable it.
+        if (c.key !== 'unitComp') card.classList.remove('hidden');
+        card.classList.toggle('dash-chart-hidden-admin', !on);
+      } else {
+        card.classList.remove('dash-chart-hidden-admin');
+        card.classList.toggle('hidden', !on);
+      }
+    }
+    document.querySelectorAll(`[data-dash-vis-key="${c.key}"]`).forEach((btn) => {
+      btn.classList.toggle('hidden', !isAdmin);
+      btn.classList.toggle('is-off', !on);
+      btn.textContent = on ? '👁 Đang hiện' : '🙈 Đang ẩn TK khác';
+      btn.title = on
+        ? 'Đang hiển thị cho mọi tài khoản. Bấm để ẩn với tài khoản khác.'
+        : 'Đang ẩn với tài khoản khác (Admin vẫn nhìn thấy). Bấm để bật lại.';
+    });
+  }
+
+  const row = document.getElementById('dash-row-pct-highlights');
+  if (row) {
+    const showPct = isAdmin || vis.pct;
+    const showHl = isAdmin || vis.highlights;
+    row.classList.toggle('hidden', !showPct && !showHl);
+    row.classList.toggle('grid-1', (showPct ? 1 : 0) + (showHl ? 1 : 0) === 1);
+    row.classList.toggle('grid-2-1', showPct && showHl);
+  }
+}
+
+async function saveDashboardVisibility(nextVis, changedKey = '') {
+  if (!state.user?.isAdmin || OFFLINE) return;
+  const normalized = normalizeClientDashVis(nextVis);
+  const prev = { ...state.dashboardVisibility };
+  state.dashboardVisibility = normalized;
+  applyDashboardVisibility();
+  try {
+    const r = await apiFetch('/api/admin/dashboard-visibility', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dashboardVisibility: normalized }),
+    });
+    state.dashboardVisibility = normalizeClientDashVis(r.dashboardVisibility || normalized);
+    applyDashboardVisibility();
+    if (changedKey) {
+      const meta = DASHBOARD_CHART_META.find((c) => c.key === changedKey);
+      const label = meta?.label || changedKey;
+      showToast(state.dashboardVisibility[changedKey]
+        ? `Đã bật hiển thị "${label}" cho các tài khoản khác.`
+        : `Đã ẩn "${label}" với các tài khoản khác (Admin vẫn thấy).`);
+    } else {
+      const onCnt = DASHBOARD_CHART_META.filter((c) => state.dashboardVisibility[c.key]).length;
+      showToast(`Đã cập nhật hiển thị biểu đồ Tab 1: ${onCnt}/${DASHBOARD_CHART_META.length} đang bật.`);
+    }
+  } catch (err) {
+    state.dashboardVisibility = prev;
+    applyDashboardVisibility();
+    showToast(err.message, 'error');
+  }
+}
+
 function computeUnitComparison() {
   const byU = {};
+  const ensure = (u) => {
+    if (!byU[u]) byU[u] = { unit: u, label: TREASURY_UNIT_NAMES[u] || u.toUpperCase(), cnt: 0, khv: 0, tt: 0 };
+    return byU[u];
+  };
+
+  // Rule: payment at a unit carries that project's KHV to the paying unit (no double-counting NV1 vs PGD).
+  const pgdPayByCode = new Map();
   for (const p of state.projects) {
     const u = p.unit || 'nv1';
-    if (!byU[u]) byU[u] = { unit: u, label: TREASURY_UNIT_NAMES[u] || u.toUpperCase(), cnt: 0, khv: 0, tt: 0 };
+    if (u === 'nv1' || !p.code) continue;
     const adj = Number(state.manualAdj[projKey(p)] || 0);
-    byU[u].cnt++;
-    byU[u].khv += (p.khv25 || 0) + (p.khv26 || 0);
-    byU[u].tt += (p.tt25 || 0) + (p.tt26 || 0) + adj;
+    const tt = (p.tt25 || 0) + (p.tt26 || 0) + adj;
+    if (Math.abs(tt) > 1e-9) {
+      if (!pgdPayByCode.has(p.code)) pgdPayByCode.set(p.code, []);
+      pgdPayByCode.get(p.code).push({ unit: u, absTt: Math.abs(tt) });
+    }
   }
+
+  for (const p of state.projects) {
+    const u = p.unit || 'nv1';
+    const adj = Number(state.manualAdj[projKey(p)] || 0);
+    const khv = (p.khv25 || 0) + (p.khv26 || 0);
+    const tt = (p.tt25 || 0) + (p.tt26 || 0) + adj;
+    if (u === 'nv1' && p.code && pgdPayByCode.has(p.code)) {
+      const payers = pgdPayByCode.get(p.code);
+      const totAbs = payers.reduce((s, x) => s + x.absTt, 0);
+      if (totAbs > 0) {
+        payers.forEach((payer) => {
+          const share = khv * (payer.absTt / totAbs);
+          ensure(payer.unit).khv += share;
+        });
+      } else {
+        ensure(payers[0].unit).khv += khv;
+      }
+      // Do not double-count project count or NV1 copy of TT when payment occurred at a PGD.
+      continue;
+    }
+    const slot = ensure(u);
+    slot.cnt++;
+    slot.khv += khv;
+    slot.tt += tt;
+  }
+
   const order = ['nv1', 'gd1', 'gd2', 'gd3', 'gd4', 'gd5', 'gd6', 'gd7'];
   return order.filter((u) => byU[u]).map((u) => byU[u]);
 }
@@ -556,6 +699,8 @@ function applyRoleUI() {
   document.getElementById('btn-save-period-note').classList.toggle('hidden', !canEditPeriod);
   document.getElementById('period-commentary').readOnly = !canEditPeriod;
   document.getElementById('period-recommendations').readOnly = !canEditPeriod;
+
+  applyDashboardVisibility();
 }
 
 function syncHeaderAndControls() {
@@ -919,6 +1064,7 @@ function renderDashboard() {
   // Unit comparison (NV1 & PGDs)
   const unitComp = computeUnitComparison();
   const unitCard = document.getElementById('dash-unit-comp-card');
+  const unitTfoot = document.getElementById('unit-comp-tfoot');
   if (unitComp.length > 1) {
     unitCard.classList.remove('hidden');
     BCVDTCharts.drawUnitComparison(
@@ -929,7 +1075,16 @@ function renderDashboard() {
     document.getElementById('unit-comp-tbody').innerHTML = unitComp
       .map((x) => `<tr><td style="font-weight:600;">${escapeHtml(x.label)}</td><td class="center tabular-nums">${x.cnt}</td><td class="num">${fmtNum(x.khv)}</td><td class="num text-teal" style="font-weight:600;">${fmtNum(x.tt)}</td><td class="num" style="font-weight:700;">${x.khv > 0 ? fmtPct(x.tt, x.khv) : '<span class="pill pill-indigo">Ngoài KHV</span>'}</td></tr>`)
       .join('');
-  } else unitCard.classList.add('hidden');
+    if (unitTfoot) {
+      const totCnt = unitComp.reduce((s, x) => s + x.cnt, 0);
+      const totKhvU = unitComp.reduce((s, x) => s + x.khv, 0);
+      const totTtU = unitComp.reduce((s, x) => s + x.tt, 0);
+      unitTfoot.innerHTML = `<tr style="background:#f8fafc;font-weight:700;"><td>Tổng cộng (${unitComp.length} đơn vị)</td><td class="center tabular-nums">${totCnt}</td><td class="num">${fmtNum(totKhvU)}</td><td class="num text-teal">${fmtNum(totTtU)}</td><td class="num">${totKhvU > 0 ? fmtPct(totTtU, totKhvU) : '—'}</td></tr>`;
+    }
+  } else {
+    unitCard.classList.add('hidden');
+    if (unitTfoot) unitTfoot.innerHTML = '';
+  }
 
   // Top 10 Slow Projects (<50% sorted by largest remaining KHV)
   const topSlow = slowList.sort((a, b) => b.m.rem - a.m.rem).slice(0, 10);
@@ -944,6 +1099,8 @@ function renderDashboard() {
   document.getElementById('period-note-meta').textContent = pNote.updatedBy
     ? `Cập nhật gần nhất bởi ${pNote.updatedBy} lúc ${new Date(pNote.updatedAt).toLocaleString('vi-VN')}`
     : 'Hiển thị tự động trên Slide 4 khi trình chiếu và in PDF A4 ngang.';
+
+  applyDashboardVisibility();
 }
 
 // ================= TAB 2: BÁO CÁO GIẢI NGÂN (100% CROSS-TAB PARITY) =================
@@ -3281,6 +3438,7 @@ async function loadDatasetForYear(year) {
   state.reportSources = Array.isArray(state.meta.report_sources) && state.meta.report_sources.length
     ? state.meta.report_sources
     : [...DEFAULT_REPORT_SOURCES];
+  state.dashboardVisibility = normalizeClientDashVis(state.meta.dashboard_visibility);
   state.advanceSummary = data.advance_summary || [];
   state.advanceBaseline = data.advance_baseline || null;
   state.advanceGroups = data.advance_groups || [];
@@ -3405,6 +3563,18 @@ function bindEvents() {
     document.getElementById('dash-project').value = 'ALL'; document.getElementById('dash-plan-type').value = 'ALL';
     document.getElementById('dash-source-type').value = 'ALL'; document.getElementById('dash-hide-zero').checked = true;
     renderDashboard();
+  });
+  document.querySelectorAll('[data-dash-vis-key]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.dashVisKey;
+      saveDashboardVisibility({ ...state.dashboardVisibility, [k]: !state.dashboardVisibility[k] }, k);
+    });
+  });
+  document.getElementById('btn-dash-vis-all-on')?.addEventListener('click', () => {
+    saveDashboardVisibility(Object.fromEntries(DASHBOARD_CHART_META.map((c) => [c.key, true])));
+  });
+  document.getElementById('btn-dash-vis-all-off')?.addEventListener('click', () => {
+    saveDashboardVisibility(Object.fromEntries(DASHBOARD_CHART_META.map((c) => [c.key, false])));
   });
 
   // Tab 6 Demo filters
