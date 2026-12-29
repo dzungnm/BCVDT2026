@@ -148,7 +148,8 @@
                 <option value="ht">Cấp trên hỗ trợ (43–63)</option>
                 <option value="dat">Nguồn đất (44–64)</option>
                 <option value="xoso">Nguồn xổ số (45–65)</option>
-                <option value="duphong">Nguồn dự phòng (49)</option>
+                <option value="tpcp">TPCP xanh (46–66)</option>
+                <option value="duphong">Nguồn dự phòng (49–69)</option>
                 <option value="oda">Vốn nước ngoài (53)</option>
                 <option value="vaylai">Nguồn vay lại (54)</option>
                 <option value="other">Nguồn khác</option>
@@ -191,12 +192,19 @@
         </div>
 
         <div class="card">
-          <div class="row-between" style="margin-bottom:10px;">
+          <div class="row-between" style="margin-bottom:10px;gap:10px;flex-wrap:wrap;">
             <div>
-              <strong>Số liệu giải ngân theo Chủ đầu tư (Top 10)</strong>
-              <div class="text-muted" style="font-size:11px;">Hiển thị đầy đủ tên đơn vị, tổng KHV &amp; tỷ lệ (%) trên đầu cột — di chuột hoặc bấm vào cột để xem chi tiết.</div>
+              <strong id="dash-stack-title">Số liệu giải ngân theo Chủ đầu tư (Top 10 theo KHV)</strong>
+              <div id="dash-stack-desc" class="text-muted" style="font-size:11px;">Hiển thị đầy đủ tên đơn vị, tổng KHV &amp; tỷ lệ (%) — có thể chuyển sang Top 10 tồn vốn chưa giải ngân (C) và gộp nhóm còn lại.</div>
             </div>
-            <span id="chart-unit-lbl-1" class="text-muted" style="font-size:11px;">ĐVT: Triệu đồng</span>
+            <div class="row-wrap" style="gap:8px;align-items:center;">
+              <div class="subtab-group">
+                <button id="dash-stack-mode-khv" class="subtab-btn active" type="button" style="padding:4px 10px;font-size:11.5px;">A. Top 10 KHV</button>
+                <button id="dash-stack-mode-rem" class="subtab-btn" type="button" style="padding:4px 10px;font-size:11.5px;">C. Top 10 tồn vốn</button>
+              </div>
+              <label class="chk-lbl" style="font-size:11.5px;"><input type="checkbox" id="dash-stack-group-other" checked /><span>Gộp CĐT còn lại</span></label>
+              <span id="chart-unit-lbl-1" class="text-muted" style="font-size:11px;">ĐVT: Triệu đồng</span>
+            </div>
           </div>
           <div class="chart-box-lg"><canvas id="chart-investor-stack"></canvas></div>
         </div>
@@ -241,9 +249,16 @@
 
         <div class="grid grid-2-1">
           <div class="card">
-            <div class="row-between" style="margin-bottom:10px;">
-              <strong>Xếp hạng Tỷ lệ giải ngân (%) theo Chủ đầu tư</strong>
-              <span class="text-muted" style="font-size:11px;">Xanh ≥80% · Teal ≥50% · Cam &lt;50%</span>
+            <div class="row-between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap;">
+              <div>
+                <strong>B. Xếp hạng Tỷ lệ giải ngân (%) theo CĐT (Top 10)</strong>
+                <div id="dash-pct-sub" class="text-muted" style="font-size:11px;">Lọc bỏ CĐT vốn nhỏ dưới ngưỡng · Xanh ≥80% · Teal ≥50% · Cam &lt;50%</div>
+              </div>
+              <label class="row-wrap" style="font-size:11.5px;gap:6px;">
+                <span class="text-muted">Ngưỡng KHV ≥</span>
+                <input id="dash-pct-min-khv" type="range" min="0" max="100" step="5" value="30" style="width:96px;" />
+                <strong id="dash-pct-min-lbl" class="tabular-nums">30 tỷ</strong>
+              </label>
             </div>
             <div class="chart-box"><canvas id="chart-investor-pct"></canvas></div>
           </div>
@@ -614,7 +629,7 @@
 
         <div id="rec-panel-compare" class="section-stack">
           <div id="tabmis-admin-banner" class="alert-banner hidden" style="background:#f0f9ff;border-color:#7dd3fc;color:#0c4a6e;">
-            <span id="tabmis-admin-summary-text">Chế độ Quản trị viên: Đối chiếu kế toán chính xác tới <strong>0 đ</strong> (Tabmis là sổ cái gốc; CKC chưa vào sổ cái tách riêng). Lãnh đạo không thấy bảng cảnh báo này.</span>
+            <span id="tabmis-admin-summary-text">Chế độ Quản trị viên: <strong>Tabmis là sổ cái gốc dùng đối chiếu &amp; chốt cuối tháng / quý / năm</strong> — giữa kỳ số liệu có thể chưa cập nhật kịp. CKC là số chưa kết sổ (có thể thay đổi). Số âm ở <code>1713−|1813|</code> do nộp trả (<code>C205a</code>) làm giảm dư tạm ứng. Lãnh đạo không thấy bảng cảnh báo này.</span>
           </div>
 
           <div class="grid grid-3">
@@ -875,6 +890,7 @@
             <div id="preview-warnings" class="section-stack" style="gap:6px;"></div>
             <div id="preview-diag-box" class="diag-box hidden"></div>
             <div id="preview-khv-diffs" class="section-stack hidden" style="gap:10px;"></div>
+            <div id="preview-dc-box" class="section-stack hidden" style="gap:8px;"></div>
             <div id="preview-adv-box" class="section-stack hidden" style="gap:10px;"></div>
             <div id="preview-publish-bar" class="row-between" style="border-top:1px solid #99f6e4;padding-top:10px;">
               <div class="row-wrap">
@@ -1373,6 +1389,7 @@
         <button class="admin-tab-btn" data-admin-tab="years" type="button">2. Niên độ &amp; Khôi phục</button>
         <button class="admin-tab-btn" data-admin-tab="offline" type="button">3. Xuất Mức 2 (AES-256)</button>
         <button class="admin-tab-btn" data-admin-tab="logs" type="button">4. Nhật ký hoạt động</button>
+        <button class="admin-tab-btn" data-admin-tab="sources" type="button">5. Nguồn báo cáo</button>
       </div>
 
       <!-- Admin Tab 1: RBAC Users -->
@@ -1488,6 +1505,23 @@
             <thead><tr><th>Thời gian</th><th>Người thao tác</th><th>Vai trò</th><th>Hành động</th><th>Chi tiết</th></tr></thead>
             <tbody id="audit-logs-tbody"></tbody>
           </table>
+        </div>
+      </div>
+
+      <!-- Admin Tab 5: Report Source Codes Config -->
+      <div id="admin-panel-sources" class="section-stack hidden" style="gap:10px;">
+        <div class="status-box" style="font-size:12px;">
+          Chọn các <strong>mã nguồn vốn đầu tư</strong> được phép hiển thị trên Tab 1 (Tổng quan) và Tab 2 (Báo cáo giải ngân). Mọi chứng từ nguồn khác (như <code>12</code>, <code>36</code>, <code>0</code>) vẫn được <strong>lưu nguyên vẹn</strong> trong hệ thống để tra cứu và mở rộng sau.
+        </div>
+        <div class="row-wrap" style="gap:8px;">
+          <button id="btn-src-preset-default" class="btn btn-teal-soft btn-sm" type="button">Mặc định ĐTC (42–69)</button>
+          <button id="btn-src-preset-khv" class="btn btn-indigo btn-sm" type="button">Chỉ theo nguồn có trong KHV</button>
+          <span id="admin-src-summary" class="text-muted" style="font-size:12px;"></span>
+        </div>
+        <div id="admin-src-grid" class="grid grid-4" style="gap:8px;"></div>
+        <div class="row-between" style="border-top:1px solid #e2e8f0;padding-top:10px;">
+          <span class="text-muted" style="font-size:11.5px;">Lưu thay đổi sẽ tự tạo bản sao lưu và đồng bộ lại số liệu niên độ đang mở.</span>
+          <button id="btn-save-report-sources" class="btn btn-teal" type="button">✓ Lưu &amp; Đồng bộ lại báo cáo</button>
         </div>
       </div>
     </div>

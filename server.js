@@ -7,7 +7,9 @@ import { execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   UNIT_LABELS,
+  DEFAULT_REPORT_SOURCES,
   classifySourceCode,
+  buildDcReview,
   computeAdvanceAgingFromLots,
   processGDNFiles,
   processDTKBFiles,
@@ -299,12 +301,21 @@ export function normalizeUsersList(raw) {
   return Array.from(map.values());
 }
 
+export function normalizeReportSources(list) {
+  if (!Array.isArray(list)) return [...DEFAULT_REPORT_SOURCES];
+  const cleaned = Array.from(new Set(list.map((x) => cleanText(x).replace(/^0+/, '')).filter((x) => /^\d{1,4}$/.test(x) && x !== '0')));
+  return cleaned.length ? cleaned.sort((a, b) => Number(a) - Number(b)) : [...DEFAULT_REPORT_SOURCES];
+}
+
 async function getAccessControl() {
   const now = Date.now();
   if (accessCache.data && now < accessCache.expiresAt) return accessCache.data;
   const raw = await fsGet('accessControl', 'settings');
   const users = normalizeUsersList(raw);
-  const data = { users, updatedAt: raw?.updatedAt || new Date().toISOString() };
+  const allowedReportSources = Array.isArray(raw?.allowedReportSources) && raw.allowedReportSources.length
+    ? normalizeReportSources(raw.allowedReportSources)
+    : [...DEFAULT_REPORT_SOURCES];
+  const data = { users, allowedReportSources, updatedAt: raw?.updatedAt || new Date().toISOString() };
   if (!raw || !Array.isArray(raw.users)) {
     await fsSet('accessControl', 'settings', data);
   }
@@ -375,13 +386,13 @@ async function authenticateRequest(req) {
 
 // ================= DATA LOADING, SCOPING & BACKUPS =================
 function recomputeSourceBreakdown(projects, c301, scopeUnit = 'nv1') {
-  const sb = { xdcb: 0, ht: 0, dat: 0, xoso: 0, duphong: 0, oda: 0, vaylai: 0, other: 0, ctmtqg: 0 };
+  const sb = { xdcb: 0, ht: 0, dat: 0, xoso: 0, tpcp: 0, duphong: 0, oda: 0, vaylai: 0, other: 0, ctmtqg: 0 };
   const pList = scopeUnit === 'ALL'
     ? projects
     : projects.filter((p) => (p.unit || 'nv1') === scopeUnit || (scopeUnit === 'nv1' && Boolean(p.linkedFromKhvLedger)));
   const cList = scopeUnit === 'ALL' ? c301 : c301.filter((v) => (v.u || 'nv1') === scopeUnit);
   for (const p of pList) {
-    for (const k of ['xdcb', 'ht', 'dat', 'xoso', 'duphong', 'oda', 'vaylai', 'other']) {
+    for (const k of ['xdcb', 'ht', 'dat', 'xoso', 'tpcp', 'duphong', 'oda', 'vaylai', 'other']) {
       if (p.src?.[k]) sb[k] = Number((sb[k] + p.src[k]).toFixed(4));
     }
   }
@@ -395,13 +406,41 @@ function recomputeSourceBreakdown(projects, c301, scopeUnit = 'nv1') {
 }
 
 export function syncDisbursementsFromVouchers(projects = [], vouchers = {}, fiscalYear = 2026, opts = {}) {
-  const { mode = 'khv-sync', uploadedUnits = null, capFilter = '2' } = opts;
+  const {
+    mode = 'khv-sync',
+    uploadedUnits = null,
+    capFilter = '2',
+    allowedSources = DEFAULT_REPORT_SOURCES,
+    applyDc = true,
+  } = opts;
   const yrStr = String(fiscalYear);
+  const prevYrStr = String(fiscalYear - 1);
   const unitFilter = uploadedUnits ? new Set(uploadedUnits) : null;
+  const allowedSourceSet = Array.isArray(allowedSources)
+    ? new Set(allowedSources.map((x) => cleanText(x).replace(/^0+/, '')).filter(Boolean))
+    : null;
   const matchesCap = (rawCap) => {
     const cap = String(rawCap ?? '').trim();
     return !capFilter || !cap || cap === capFilter;
   };
+  const matchesSource = (rawSrc) => {
+    if (!allowedSourceSet) return true;
+    const srcNorm = String(rawSrc ?? '').trim().replace(/^0+/, '');
+    if (!srcNorm || srcNorm === '0') return false;
+    return allowedSourceSet.has(srcNorm);
+  };
+
+  // Shared KHV map across ALL units: determines whether a project has only KHV kéo dài (khv25) or only current-year KHV (khv26)
+  const sharedKhvMap = new Map();
+  for (const p of projects || []) {
+    const code = String(p?.code || '').trim();
+    if (!code) continue;
+    if (!sharedKhvMap.has(code)) sharedKhvMap.set(code, { khv26: 0, khv25: 0 });
+    const hk = sharedKhvMap.get(code);
+    hk.khv26 += Number(p.khv26) || 0;
+    hk.khv25 += Number(p.khv25) || 0;
+  }
+
   const vMap = new Map();
   const c301OdaKeys = new Set();
 
@@ -414,10 +453,18 @@ export function syncDisbursementsFromVouchers(projects = [], vouchers = {}, fisc
     }
     return vMap.get(key);
   };
+  const resolveYearBucket = (code, vYear) => {
+    const hk = sharedKhvMap.get(String(code || '').trim());
+    if (hk) {
+      if (hk.khv26 <= 1e-6 && hk.khv25 > 1e-6) return '25';
+      if (hk.khv25 <= 1e-6 && hk.khv26 > 1e-6) return '26';
+    }
+    return String(vYear) === yrStr ? '26' : '25';
+  };
   const applyAmt = (g, amt, vYear, bkt) => {
     if (!Number.isFinite(amt) || Math.abs(amt) < 1e-12) return;
     g.src[bkt] = Number(((g.src[bkt] || 0) + amt).toFixed(6));
-    if (String(vYear) === yrStr) {
+    if (resolveYearBucket(g.c, vYear) === '26') {
       g.tt26 = Number((g.tt26 + amt).toFixed(6));
       if (bkt === 'dat') g.tt26_dat = Number((g.tt26_dat + amt).toFixed(6));
       else g.tt26_khac = Number((g.tt26_khac + amt).toFixed(6));
@@ -426,8 +473,9 @@ export function syncDisbursementsFromVouchers(projects = [], vouchers = {}, fisc
     }
   };
 
+  // NOTE: C302 (c302_rows) is strictly for Dư tạm ứng 3-6-9 and MUST NOT be summed into Tab 1 / Tab 2 disbursements.
   for (const v of vouchers?.c301_summary || []) {
-    if (!v?.c || !matchesCap(v.s?.[2])) continue;
+    if (!v?.c || !matchesCap(v.s?.[2]) || !matchesSource(v.s?.[9])) continue;
     const u = v.u || 'nv1';
     const srcNorm = String(v.s?.[9] || '').trim().replace(/^0+/, '');
     if (srcNorm === '53' || srcNorm === '54') {
@@ -435,18 +483,26 @@ export function syncDisbursementsFromVouchers(projects = [], vouchers = {}, fisc
     }
     applyAmt(ensureEntry(u, v.c, v.n), Number(v.a) || 0, v.y, classifySourceCode(v.s?.[9]) || 'other');
   }
-  for (const v of vouchers?.dc_rows || []) {
-    if (!v?.c || String(v.y) !== yrStr || !matchesCap(v.s?.[2])) continue;
-    applyAmt(ensureEntry(v.u, v.c, v.n), Number(v.a) || 0, v.y, classifySourceCode(v.s?.[9]) || 'other');
+  if (applyDc !== false) {
+    for (const v of vouchers?.dc_rows || []) {
+      if (!v?.c || !matchesCap(v.s?.[2]) || !matchesSource(v.s?.[9])) continue;
+      const code = String(v.c).trim();
+      const hk = sharedKhvMap.get(code);
+      const isKdOnly = Boolean(hk && hk.khv26 <= 1e-6 && hk.khv25 > 1e-6);
+      const hasKdPrevYr = Boolean(hk && hk.khv25 > 1e-6 && String(v.y) === prevYrStr);
+      if (String(v.y) !== yrStr && !isKdOnly && !hasKdPrevYr) continue;
+      applyAmt(ensureEntry(v.u, code, v.n), Number(v.a) || 0, v.y, classifySourceCode(v.s?.[9]) || 'other');
+    }
   }
   for (const v of vouchers?.c205a_rows || []) {
-    if (!v?.c || String(v.y) !== yrStr || !matchesCap(v.s?.[2])) continue;
+    // Keep C205a strictly same-year; cross-year C205a is isolated in cross_year_vouchers for period-end reconciliation vs Tabmis.
+    if (!v?.c || String(v.y) !== yrStr || !matchesCap(v.s?.[2]) || !matchesSource(v.s?.[9])) continue;
     const rawAmt = Number(v.a) || 0;
     const signedDelta = rawAmt > 0 ? -rawAmt : rawAmt;
     applyAmt(ensureEntry(v.u, v.c, v.n), signedDelta, v.y, classifySourceCode(v.s?.[9]) || 'other');
   }
   for (const v of vouchers?.f53_summary || []) {
-    if (!v?.c || !matchesCap(v.cap)) continue;
+    if (!v?.c || !matchesCap(v.cap) || !matchesSource(v.t)) continue;
     const u = v.u || 'nv1';
     const code = String(v.c).trim();
     const srcNorm = String(v.t || '').trim().replace(/^0+/, '');
@@ -1027,8 +1083,9 @@ export function createAppServer() {
       const dsMatch = p.match(/^\/api\/dataset\/(\d{4})$/);
       if (m === 'GET' && dsMatch) {
         const year = Number(dsMatch[1]);
-        const chunks = await loadYearChunks(year);
+        const [chunks, ac] = await Promise.all([loadYearChunks(year), getAccessControl()]);
         if (!chunks) return sendJson(req, res, 404, { error: `Chưa có dữ liệu cho niên độ ${year}.` });
+        chunks.meta.meta = { ...(chunks.meta.meta || {}), report_sources: ac.allowedReportSources || [...DEFAULT_REPORT_SOURCES] };
         return sendJson(req, res, 200, scopeDatasetForUser(mergeChunks(chunks), user));
       }
 
@@ -1102,12 +1159,67 @@ export function createAppServer() {
       if (m === 'PUT' && p === '/api/admin/access') {
         if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được sửa phân quyền.' });
         const body = JSON.parse((await readBodyBuffer(req, 1024 * 128)).toString('utf8') || '{}');
+        const prevAc = await getAccessControl();
         const users = normalizeUsersList({ users: Array.isArray(body.users) ? body.users : [] });
-        const data = { users, updatedAt: new Date().toISOString() };
+        const data = {
+          users,
+          allowedReportSources: prevAc.allowedReportSources || [...DEFAULT_REPORT_SOURCES],
+          updatedAt: new Date().toISOString(),
+        };
         await fsSet('accessControl', 'settings', data);
         accessCache = { data, expiresAt: Date.now() + 30_000 };
         await logAudit({ action: 'UPDATE_ACCESS', actorEmail: user.email, actorRole: user.role, target: 'accessControl/settings', summary: `Cập nhật ${users.length} tài khoản RBAC` });
         return sendJson(req, res, 200, { ok: true, accessControl: data });
+      }
+
+      if (m === 'GET' && p === '/api/admin/report-sources') {
+        if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được xem cấu hình nguồn vốn báo cáo.' });
+        const ac = await getAccessControl();
+        return sendJson(req, res, 200, {
+          allowedReportSources: ac.allowedReportSources || [...DEFAULT_REPORT_SOURCES],
+          defaultReportSources: [...DEFAULT_REPORT_SOURCES],
+        });
+      }
+
+      if (m === 'PUT' && p === '/api/admin/report-sources') {
+        if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được cấu hình nguồn vốn báo cáo.' });
+        const body = JSON.parse((await readBodyBuffer(req, 1024 * 64)).toString('utf8') || '{}');
+        const allowedReportSources = normalizeReportSources(body.allowedReportSources);
+        const prevAc = await getAccessControl();
+        const data = {
+          users: prevAc.users,
+          allowedReportSources,
+          updatedAt: new Date().toISOString(),
+        };
+        await fsSet('accessControl', 'settings', data);
+        accessCache = { data, expiresAt: Date.now() + 30_000 };
+
+        const year = Number(body.fiscalYear || 0);
+        let syncInfo = null;
+        if (year) {
+          const chunks = await loadYearChunks(year);
+          if (chunks) {
+            const backupId = await createYearBackup(year, user.email, `Trước đổi cấu hình nguồn báo cáo (${allowedReportSources.join(',')})`);
+            const vSync = syncDisbursementsFromVouchers(chunks.projects.projects || [], chunks.vouchers, year, {
+              mode: 'khv-sync',
+              allowedSources: allowedReportSources,
+            });
+            chunks.projects.projects = vSync.projects;
+            chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary || [], 'nv1');
+            chunks.meta.meta.report_sources = allowedReportSources;
+            await saveYearChunks(year, chunks, user.email);
+            syncInfo = { fiscalYear: year, backupId, syncedCount: vSync.syncedCount, totalTt26: vSync.totalTt26, totalTt25: vSync.totalTt25, warnings: vSync.warnings || [] };
+          }
+        }
+        await logAudit({
+          action: 'UPDATE_REPORT_SOURCES',
+          actorEmail: user.email,
+          actorRole: user.role,
+          fiscalYear: year || null,
+          target: 'accessControl/settings',
+          summary: `Cấu hình nguồn hiển thị báo cáo: [${allowedReportSources.join(', ')}]${syncInfo ? ` · Đồng bộ ${syncInfo.syncedCount} DA năm ${year}` : ''}`,
+        });
+        return sendJson(req, res, 200, { ok: true, allowedReportSources, syncInfo });
       }
 
       if (m === 'GET' && p === '/api/admin/audit-logs') {
@@ -1316,6 +1428,10 @@ export function createAppServer() {
             };
           }
 
+          const acForDc = await getAccessControl();
+          const dcReview = buildDcReview(result.dcRows || [], fiscalYear, acForDc.allowedReportSources || DEFAULT_REPORT_SOURCES, '2');
+          const dcAlertCnt = dcReview.filter((x) => x.flags.length > 0).length;
+
           const preview = {
             type: 'dtkb', title: 'Chứng từ ĐTKB (9.6 — Tách sheet động)', fiscalYear,
             metrics: [
@@ -1329,12 +1445,14 @@ export function createAppServer() {
             ],
             warnings: [
               ...(result.totalRows === 0 ? ['Không đọc được dòng chứng từ nào — kiểm tra lại mẫu file 9.6.'] : []),
+              ...(dcReview.length ? [`Phát hiện ${dcReview.length} nhóm chứng từ Điều chỉnh (DC)${dcAlertCnt ? ` (${dcAlertCnt} nhóm cần rà soát nguồn/cấp/xuyên năm/chuyển mã)` : ''} — vui lòng kiểm tra khung DC bên dưới trước khi Publish. Sheet C302 chỉ dùng cho Dư TU 3–6–9.`] : []),
               ...((crossYearC205a.length || crossYearDC.length) ? [`Có ${crossYearC205a.length + crossYearDC.length} nhóm chứng từ C205a/DC khác năm KHV ${fiscalYear} — sẽ tách vào mục rà soát để chốt logic trước khi cộng/trừ.`] : []),
               ...(advancePreview?.missingHmTm?.length ? [`Phát hiện ${advancePreview.missingHmTm.length} chứng từ tạm ứng/hoàn ứng thiếu mã HM-TM (Cột I) — vui lòng chọn/gõ mã bổ sung bên dưới trước khi Publish.`] : []),
               ...(advancePreview?.unmatchedYear?.length ? [`Phát hiện ${advancePreview.unmatchedYear.length} chứng từ HU/NT lệch hoặc thiếu số dư cùng Năm KHV — sẽ đưa vào danh sách rà soát.`] : []),
               ...(advancePreview?.dcPending?.length ? [`Phát hiện ${advancePreview.dcPending.length} chứng từ DC liên quan tạm ứng — vui lòng chọn hướng xử lý (Tăng/Giảm/Giữ dấu/Bỏ qua).`] : []),
             ],
             advancePreview,
+            dcReview,
           };
           const canPub = canUserUpload(user, 'dtkb');
           const stageId = canPub ? stageUpload({
@@ -1564,6 +1682,9 @@ export function createAppServer() {
         let uploadMetaExtra = {};
         let syncWarnings = [];
 
+        const acPublish = await getAccessControl();
+        const activeReportSources = acPublish.allowedReportSources || [...DEFAULT_REPORT_SOURCES];
+
         // Step B: Apply staged payload
         if (staged.type === 'gdn') {
           const uploadedUnits = new Set(staged.data.units || []);
@@ -1573,6 +1694,7 @@ export function createAppServer() {
           const vSync = syncDisbursementsFromVouchers(chunks.projects.projects || [], chunks.vouchers, year, {
             mode: 'publish-gdn',
             uploadedUnits: [...uploadedUnits],
+            allowedSources: activeReportSources,
           });
           syncWarnings = vSync.warnings || [];
           chunks.projects.projects = vSync.projects;
@@ -1612,11 +1734,13 @@ export function createAppServer() {
           }
           chunks.vouchers.cross_year_vouchers = [...keptCross, ...newCrossYear];
 
-          // Authoritatively sync project disbursements (C301 + same-year DC - same-year C205a + non-overlapping f53)
-          // and reset stale disbursements belonging to uploadedUnits whose vouchers were removed.
+          // Sync disbursements with active allowedReportSources, controlled applyDc, and shared-KHV year routing.
+          const applyDc = body.applyDc !== false;
           const vSync = syncDisbursementsFromVouchers(chunks.projects.projects || [], chunks.vouchers, year, {
             mode: 'publish-dtkb',
             uploadedUnits: [...uploadedUnits],
+            allowedSources: activeReportSources,
+            applyDc,
           });
           syncWarnings = vSync.warnings || [];
           chunks.projects.projects = vSync.projects;
@@ -1721,7 +1845,10 @@ export function createAppServer() {
             if (rb.totalKhv26 <= 0) {
               return sendJson(req, res, 400, { error: 'Hệ thống đã chặn Ghi nhận (Publish) vì tổng KHV năm đọc được bằng 0.' });
             }
-            const vSync = syncDisbursementsFromVouchers(rb.projects, chunks.vouchers, year, { mode: 'khv-sync' });
+            const vSync = syncDisbursementsFromVouchers(rb.projects, chunks.vouchers, year, {
+              mode: 'khv-sync',
+              allowedSources: activeReportSources,
+            });
             syncWarnings = vSync.warnings || [];
             chunks.projects.khv_ledger = normalizedLedger;
             chunks.projects.projects = vSync.projects;
@@ -1810,7 +1937,10 @@ export function createAppServer() {
               .filter((ep) => (ep.unit || 'nv1') !== 'nv1')
               .map((ep) => (ep.code && seenNewCodes.has(ep.code) ? { ...ep, linkedNv1Khv: true } : ep));
 
-            const vSync = syncDisbursementsFromVouchers([...updatedNv1, ...pgdProjects], chunks.vouchers, year, { mode: 'khv-sync' });
+            const vSync = syncDisbursementsFromVouchers([...updatedNv1, ...pgdProjects], chunks.vouchers, year, {
+              mode: 'khv-sync',
+              allowedSources: activeReportSources,
+            });
             syncWarnings = vSync.warnings || [];
             chunks.projects.projects = vSync.projects;
             chunks.projects.khv_rows = staged.data.khv_rows || [];
@@ -1917,7 +2047,11 @@ export function createAppServer() {
           return sendJson(req, res, 400, { error: 'Hệ thống đã chặn lưu vì tổng KHV năm bằng 0.' });
         }
 
-        const vSync = syncDisbursementsFromVouchers(rb.projects, chunks.vouchers, year, { mode: 'khv-sync' });
+        const acLedger = await getAccessControl();
+        const vSync = syncDisbursementsFromVouchers(rb.projects, chunks.vouchers, year, {
+          mode: 'khv-sync',
+          allowedSources: acLedger.allowedReportSources || [...DEFAULT_REPORT_SOURCES],
+        });
         const backupId = await createYearBackup(year, user.email, `Trước lưu & đồng bộ Sổ QĐ KHV (${body.note || 'Chỉnh sửa trực tiếp'})`);
         const reportDate = String(body.reportDate || chunks.meta.meta.report_date || fmtDateVN(new Date())).slice(0, 32);
         chunks.meta.meta.report_date = reportDate;

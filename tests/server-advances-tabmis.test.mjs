@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { processDTKBFiles } from '../lib/processors.js';
-import { scopeDatasetForUser, normalizeUsersList, getAllowedTabsForUser, ROLE_DEFAULT_TABS, syncDisbursementsFromVouchers } from '../server.js';
+import { processDTKBFiles, classifySourceCode, DEFAULT_REPORT_SOURCES, buildDcReview, processTabmisFiles } from '../lib/processors.js';
+import { scopeDatasetForUser, normalizeUsersList, getAllowedTabsForUser, ROLE_DEFAULT_TABS, syncDisbursementsFromVouchers, normalizeReportSources } from '../server.js';
 
 const NV1_PATH = '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/4d1cdd28-57a2-48bc-a02b-97d1e359f2a4/scratch/nv1.xlsx';
 
@@ -198,4 +198,79 @@ test('scopeDatasetForUser keeps linkedFromKhvLedger PGD projects and investors v
   assert.deepEqual(scoped.projects.map((p) => p.code), ['8169865', '8194062']);
   assert.deepEqual(scoped.investors_order, ['Ban GT', 'UBND xã Thành Công']);
   assert.equal(scoped.source_breakdown.dat, 550);
+});
+
+test('v2.7: classifySourceCode maps 46/66 to tpcp and 49/69 to duphong, and normalizeReportSources protects defaults', () => {
+  assert.equal(classifySourceCode('46'), 'tpcp');
+  assert.equal(classifySourceCode('66'), 'tpcp');
+  assert.equal(classifySourceCode('49'), 'duphong');
+  assert.equal(classifySourceCode('69'), 'duphong');
+  assert.deepEqual(DEFAULT_REPORT_SOURCES, ['42', '43', '44', '45', '46', '49', '53', '54', '62', '63', '64', '65', '66', '69']);
+  assert.deepEqual(normalizeReportSources(['042', '46', '0', 'abc']), ['42', '46']);
+  assert.deepEqual(normalizeReportSources([]), DEFAULT_REPORT_SOURCES);
+});
+
+test('v2.7: processTabmisFiles normalizes positive-signed 1813/1466 in bySource breakdown', () => {
+  const tsv = [
+    'tai_khoan\tdutoan\tckc\tthucte\tsodu',
+    '01.1813.9251.2.7928155.19.599.292.00000.2271.49.000\t0\t0\t100000000\t0',
+    '01.1713.9251.2.7928155.19.599.292.00000.2271.49.000\t0\t0\t70000000\t0',
+    '01.8211.9251.2.7928155.19.599.292.00000.2271.49.000\t0\t0\t110000000\t0',
+  ].join('\n');
+  const res = processTabmisFiles([{ originalname: 'test.tsv', buffer: Buffer.from(tsv, 'utf8') }]);
+  const pj = res.byProject['7928155'];
+  assert.equal(pj.vnd.totalDom, 80000000);
+  assert.equal(pj.bySource.duphong.vnd, 80000000);
+});
+
+test('v2.7: buildDcReview flags excluded sources, cap!=2, cross-year, and project transfers; syncDisbursementsFromVouchers honors allowedSources, applyDc, khv25-only routing, and ignores C302', () => {
+  const dcRows = [
+    { u: 'nv1', c: '8169700', n: 'Chuyen di', s: ['', '', '2', '8169700', '', '', '', '0', '2261', '44'], y: '2026', cnt: 1, a: -571.134 },
+    { u: 'nv1', c: '8195493', n: 'Chuyen den', s: ['', '', '2', '8195493', '', '', '', '0', '2261', '44'], y: '2026', cnt: 1, a: 571.134 },
+    { u: 'nv1', c: '8204161', n: 'Nguon 12', s: ['', '', '2', '8204161', '', '', '', '0', '2261', '12'], y: '2026', cnt: 1, a: 25123.7 },
+    { u: 'gd4', c: '7928155', n: 'San VD', s: ['', '', '2', '7928155', '', '', '', '0', '2271', '44'], y: '2026', cnt: 1, a: -2434.5175 },
+    { u: 'gd4', c: '7928155', n: 'San VD', s: ['', '', '2', '7928155', '', '', '', '0', '2271', '49'], y: '2025', cnt: 1, a: 1217.25875 },
+    { u: 'nv1', c: '8057549', n: 'Cap 4', s: ['', '', '4', '8057549', '', '', '', '0', '2261', '44'], y: '2025', cnt: 1, a: 1000 },
+  ];
+  const rev = buildDcReview(dcRows, 2026, DEFAULT_REPORT_SOURCES, '2');
+  assert.ok(rev.find((r) => r.c === '8169700').flags.includes('PROJECT_TRANSFER'));
+  assert.equal(rev.find((r) => r.c === '8204161').included, false);
+  assert.ok(rev.find((r) => r.c === '8204161').flags.includes('EXCLUDED_SOURCE'));
+  assert.ok(rev.find((r) => r.c === '7928155' && r.y === '2025').flags.includes('CROSS_YEAR_RECLASS'));
+  assert.ok(rev.find((r) => r.c === '8057549').flags.includes('EXCLUDED_CAP'));
+
+  const projects = [
+    { unit: 'nv1', code: '8169700', name: 'Old', khv26: 0, khv25: 0, tt26: 571.134, tt25: 0, src: { dat: 571.134 } },
+    { unit: 'nv1', code: '8195493', name: 'New', khv26: 199116, khv25: 0, tt26: 14655.4485, tt25: 0, src: { dat: 14655.4485 } },
+    { unit: 'nv1', code: '8204161', name: 'Khan cap', khv26: 45000, khv25: 0, tt26: 29292.665, tt25: 0, src: { ht: 29292.665 } },
+    { unit: 'nv1', code: '7928155', name: 'San VD KHV KD', khv26: 0, khv25: 32323, tt26: 0, tt25: 19855.56, src: { duphong: 19855.56 } },
+    { unit: 'gd4', code: '7928155', name: 'San VD GD4', khv26: 0, khv25: 0, tt26: 1217.25875, tt25: 25068.206072, src: {} },
+  ];
+  const vouchers = {
+    c301_summary: [
+      { u: 'nv1', c: '8169700', n: 'Old', s: ['8211', '9402', '2', '8169700', '', '', '', '0', '2261', '44'], y: '2026', a: 571.134 },
+      { u: 'nv1', c: '8195493', n: 'New', s: ['8211', '9402', '2', '8195493', '', '', '', '0', '2261', '44'], y: '2026', a: 14655.4485 },
+      { u: 'nv1', c: '8204161', n: 'Khan cap', s: ['8211', '9301', '2', '8204161', '', '', '', '0', '2261', '43'], y: '2026', a: 29292.665 },
+      { u: 'nv1', c: '8204161', n: 'Khan cap src12', s: ['8211', '9301', '2', '8204161', '', '', '', '0', '2261', '12'], y: '2026', a: 999 },
+      { u: 'gd4', c: '7928155', n: 'San VD GD4', s: ['8211', '9301', '2', '7928155', '', '', '', '0', '2271', '49'], y: '2025', a: 25068.206072 },
+      { u: 'gd4', c: '7928155', n: 'San VD GD4', s: ['1713', '9301', '2', '7928155', '', '', '', '0', '2271', '44'], y: '2026', a: 1217.25875 },
+    ],
+    c302_rows: [
+      { u: 'nv1', c: '8204161', n: 'C302 should never affect Tab 1/2', s: ['8211', '9301', '2', '8204161', '', '', '', '0', '2261', '43'], y: '2026', a: 55555 },
+    ],
+    dc_rows: dcRows,
+    c205a_rows: [],
+    f53_summary: [],
+  };
+  const synced = syncDisbursementsFromVouchers(projects, vouchers, 2026, { mode: 'khv-sync', allowedSources: DEFAULT_REPORT_SOURCES, applyDc: true });
+  assert.equal(synced.projects.find((p) => p.code === '8169700').tt26, 0);
+  assert.equal(synced.projects.find((p) => p.code === '8195493').tt26, 15226.5825);
+  assert.equal(synced.projects.find((p) => p.code === '8204161').tt26, 29292.665); // src=12 and C302 excluded!
+  const gd4Svd = synced.projects.find((p) => p.unit === 'gd4' && p.code === '7928155');
+  assert.equal(gd4Svd.tt26, 0); // routed to tt25 because shared KHV has only khv25!
+  assert.equal(Number(gd4Svd.tt25.toFixed(4)), 25068.2061);
+
+  const noDc = syncDisbursementsFromVouchers(projects, vouchers, 2026, { mode: 'khv-sync', allowedSources: DEFAULT_REPORT_SOURCES, applyDc: false });
+  assert.equal(noDc.projects.find((p) => p.code === '8169700').tt26, 571.134);
+  assert.equal(noDc.projects.find((p) => p.code === '8195493').tt26, 14655.4485);
 });
