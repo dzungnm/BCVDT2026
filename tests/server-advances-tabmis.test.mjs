@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { processDTKBFiles } from '../lib/processors.js';
-import { scopeDatasetForUser, normalizeUsersList, getAllowedTabsForUser, ROLE_DEFAULT_TABS } from '../server.js';
+import { scopeDatasetForUser, normalizeUsersList, getAllowedTabsForUser, ROLE_DEFAULT_TABS, syncDisbursementsFromVouchers } from '../server.js';
 
 const NV1_PATH = '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/4d1cdd28-57a2-48bc-a02b-97d1e359f2a4/scratch/nv1.xlsx';
 
@@ -89,4 +89,95 @@ test('processDTKBFiles extracts advanceVouchers with ngayCT, loai, tk, signed am
   assert.equal(afterDec4Hu.length, 51);
   assert.equal(afterDec4Tu.reduce((s, v) => s + v.amtVnd, 0), 301625803237);
   assert.equal(afterDec4Hu.reduce((s, v) => s + v.amtVnd, 0), 164633044288);
+});
+
+test('syncDisbursementsFromVouchers syncs newly coded KHV projects, preserves PGD-backed NV1 rows, deduplicates f53, and clears stale rows on publish-dtkb', () => {
+  const vouchers = {
+    c301_summary: [
+      { u: 'nv1', c: '220261001', n: 'Cong an', s: ['1713', '9251', '2', '7004692', '', '', '', '0', '2261', '42'], y: '2026', a: 23500 },
+      { u: 'nv1', c: '220261001', n: 'Cong an', s: ['1713', '9251', '2', '7004692', '', '', '', '0', '2261', '44'], y: '2026', a: 13580.87 },
+      { u: 'nv1', c: '8169865', n: 'Cau Gia Bay', s: ['1713', '9251', '2', '8169865', '', '', '', '0', '2261', '43'], y: '2026', a: 500 },
+      { u: 'gd4', c: '7975392', n: 'ODA', s: ['8211', '9251', '2', '7975392', '', '', '', '0', '2271', '44'], y: '2026', a: 8000 },
+      { u: 'gd4', c: '7975392', n: 'ODA', s: ['8211', '9251', '2', '7975392', '', '', '', '0', '2271', '53'], y: '2026', a: 1000 },
+      { u: 'nv1', c: '120251004', n: 'TW Cap 1', s: ['8211', '9251', '1', '7004686', '', '', '', '0', '2261', '42'], y: '2025', a: 311000 },
+      { u: 'nv1', c: '8057549', n: 'Cau An Long', s: ['8211', '9301', '2', '8057549', '', '', '', '0', '2261', '44'], y: '2026', a: 10000 },
+      { u: 'nv1', c: '8057549', n: 'Cau An Long Cap 4', s: ['8211', '9301', '4', '8057549', '', '', '', '0', '2261', '44'], y: '2025', a: 50768.89 },
+      { u: 'nv1', c: '7845363', n: 'BV YHCT Cap 0', s: ['8211', '9301', '0', '7845363', '', '', '', '0', '2261', '0'], y: '2026', a: 4278.89 },
+    ],
+    dc_rows: [
+      { u: 'nv1', c: '8169865', n: 'Cau Gia Bay', s: ['', '', '', '', '', '', '', '', '', '43'], y: '2026', a: 50 },
+      { u: 'nv1', c: '8169865', n: 'Cau Gia Bay', s: ['', '', '', '', '', '', '', '', '', '43'], y: '2025', a: 999 }, // cross-year isolated
+    ],
+    c205a_rows: [
+      { u: 'nv1', c: '8169865', n: 'Cau Gia Bay', s: ['', '', '', '', '', '', '', '', '', '43'], y: '2026', a: 25 },
+      { u: 'nv1', c: '8169865', n: 'Cau Gia Bay', s: ['', '', '', '', '', '', '', '', '', '43'], y: '2025', a: 777 }, // cross-year isolated
+    ],
+    f53_summary: [
+      { u: 'gd4', c: '7975392', n: 'ODA', cap: '2', t: '53', y: '2026', a: 1000 }, // overlaps c301 source 53 -> skip!
+      { u: 'gd4', c: '7975392', n: 'ODA', cap: '2', t: '54', y: '2026', a: 2000 }, // non-overlapping -> include!
+    ],
+  };
+
+  // Mode 1: khv-sync
+  const khvProjects = [
+    { unit: 'nv1', code: '220261001', name: 'Cong an', khv26: 37081, tt26: 23500, tt25: 0, tt26_dat: 0, tt26_khac: 23500, src: { xdcb: 23500 } },
+    { unit: 'nv1', code: '8169865', name: 'Cau Gia Bay', khv26: 600, tt26: 400, tt25: 0, tt26_dat: 0, tt26_khac: 400, src: { ht: 400 } },
+    { unit: 'nv1', code: '8057549', name: 'Cau An Long', khv26: 10000, tt26: 10000, tt25: 0, tt26_dat: 10000, tt26_khac: 0, src: { dat: 10000 } },
+    { unit: 'nv1', code: '7845363', name: 'BV YHCT', khv26: 35386, tt26: 33593.52, tt25: 0, tt26_dat: 0, tt26_khac: 33593.52, src: { xdcb: 33593.52 } },
+    { unit: 'nv1', code: '8181721', name: 'Chuyen doi so', khv26: 5600, tt26: 1017.51, tt25: 0, tt26_dat: 0, tt26_khac: 1017.51, src: { xdcb: 337.608, other: 679.902 }, manualDisb: true, manualDisbNote: 'Nhap thu cong' },
+    { unit: 'nv1', code: '7975392', name: 'ODA KHV NV1', khv26: 191800, tt26: 120135, tt25: 0, tt26_dat: 8000, tt26_khac: 112135, src: { dat: 8000, oda: 112135 } },
+    { unit: 'gd4', code: '7975392', name: 'ODA GD4', khv26: 0, tt26: 0, tt25: 0, tt26_dat: 0, tt26_khac: 0, src: {} },
+  ];
+  const rKhv = syncDisbursementsFromVouchers(khvProjects, {
+    ...vouchers,
+    c301_summary: [
+      ...vouchers.c301_summary,
+      { u: 'nv1', c: '8181721', n: 'Chuyen doi so', s: ['8211', '9202', '2', '8181721', '', '', '', '0', '2261', '42'], y: '2026', a: 337.608 },
+    ],
+  }, 2026, { mode: 'khv-sync' });
+  const ca = rKhv.projects.find((p) => p.unit === 'nv1' && p.code === '220261001');
+  const gb = rKhv.projects.find((p) => p.unit === 'nv1' && p.code === '8169865');
+  const al = rKhv.projects.find((p) => p.unit === 'nv1' && p.code === '8057549');
+  const yhct = rKhv.projects.find((p) => p.unit === 'nv1' && p.code === '7845363');
+  const cds = rKhv.projects.find((p) => p.unit === 'nv1' && p.code === '8181721');
+  const odaNv1 = rKhv.projects.find((p) => p.unit === 'nv1' && p.code === '7975392');
+  const odaGd4 = rKhv.projects.find((p) => p.unit === 'gd4' && p.code === '7975392');
+  assert.equal(ca.tt26, 37080.87);
+  assert.equal(ca.tt26_dat, 13580.87);
+  assert.equal(ca.src.xdcb, 23500);
+  assert.equal(ca.src.dat, 13580.87);
+  assert.equal(gb.tt26, 525); // 500 + 50 - 25 (cross-year isolated)
+  assert.equal(al.tt26, 10000);
+  assert.equal(al.tt25, 0); // cap=4 row excluded!
+  assert.equal(yhct.tt26, 33593.52); // cap=0 row excluded -> preserved!
+  assert.equal(cds.tt26, 1017.51); // manualDisb protected!
+  assert.ok(rKhv.warnings.some((w) => w.kind === 'MANUAL_PROTECTED' && w.code === '8181721'));
+  assert.equal(odaNv1.tt26, 120135); // preserved because nv1 has no direct voucher in vMap
+  assert.equal(odaGd4.tt26, 11000); // 8000 + 1000 (c301) + 2000 (f53 54, deduped f53 53!)
+  assert.equal(rKhv.projects.some((p) => p.code === '120251004'), false); // khv-sync must NOT inject cap!=2 c301 rows
+  assert.equal(rKhv.syncedCount, 3);
+
+  // Mode 2: publish-dtkb resets stale rows belonging to uploadedUnits, but preserves PGD-backed NV1 rows (Ban phia Bac -> gd4) and manualDisb rows
+  const dtkbProjects = [
+    { unit: 'nv1', code: '9999999', name: 'Deleted Voucher DA', khv26: 100, tt26: 88, tt25: 10, tt26_dat: 0, tt26_khac: 88, src: { xdcb: 88 } },
+    { unit: 'nv1', code: '7975392', name: 'Ban phia Bac NV1 KHV', khv26: 191800, tt26: 120135, tt25: 0, tt26_dat: 8000, tt26_khac: 112135, src: { dat: 8000, oda: 112135 } },
+    { unit: 'gd4', code: '7975392', name: 'Ban phia Bac GD4', khv26: 0, tt26: 11000, tt25: 0, tt26_dat: 0, tt26_khac: 11000, src: { oda: 11000 } },
+    { unit: 'nv1', code: '8181721', name: 'Manual DA', khv26: 5600, tt26: 1017.51, tt25: 0, tt26_dat: 0, tt26_khac: 1017.51, src: { xdcb: 337.608, other: 679.902 }, manualDisb: true },
+    { unit: 'gd1', code: '8888888', name: 'Other Unit Untouched', khv26: 50, tt26: 40, tt25: 0, tt26_dat: 40, tt26_khac: 0, src: { dat: 40 } },
+  ];
+  const rDtkb = syncDisbursementsFromVouchers(dtkbProjects, vouchers, 2026, { mode: 'publish-dtkb', uploadedUnits: ['nv1'] });
+  const stale = rDtkb.projects.find((p) => p.code === '9999999');
+  const bpbNv1 = rDtkb.projects.find((p) => p.unit === 'nv1' && p.code === '7975392');
+  const manNv1 = rDtkb.projects.find((p) => p.unit === 'nv1' && p.code === '8181721');
+  const otherU = rDtkb.projects.find((p) => p.code === '8888888');
+  assert.equal(stale.tt26, 0);
+  assert.equal(stale.tt25, 0);
+  assert.deepEqual(stale.src, {});
+  assert.equal(bpbNv1.tt26, 120135); // preserved because gd4 holds its vouchers
+  assert.ok(rDtkb.warnings.some((w) => w.kind === 'PGD_BACKED_PRESERVED' && w.code === '7975392'));
+  assert.equal(manNv1.tt26, 1017.51); // manualDisb never wiped even if absent from DTKB
+  assert.ok(rDtkb.warnings.some((w) => w.kind === 'MANUAL_PROTECTED' && w.code === '8181721'));
+  assert.equal(otherU.tt26, 40); // gd1 untouched
+  assert.ok(rDtkb.projects.some((p) => p.unit === 'nv1' && p.code === '220261001' && p.tt26 === 37080.87));
+  assert.equal(rDtkb.projects.some((p) => p.code === '120251004'), false); // cap=1 excluded from Tab 1/2
 });

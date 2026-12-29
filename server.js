@@ -392,6 +392,221 @@ function recomputeSourceBreakdown(projects, c301, scopeUnit = 'nv1') {
   return sb;
 }
 
+export function syncDisbursementsFromVouchers(projects = [], vouchers = {}, fiscalYear = 2026, opts = {}) {
+  const { mode = 'khv-sync', uploadedUnits = null, capFilter = '2' } = opts;
+  const yrStr = String(fiscalYear);
+  const unitFilter = uploadedUnits ? new Set(uploadedUnits) : null;
+  const matchesCap = (rawCap) => {
+    const cap = String(rawCap ?? '').trim();
+    return !capFilter || !cap || cap === capFilter;
+  };
+  const vMap = new Map();
+  const c301OdaKeys = new Set();
+
+  const ensureEntry = (u, c, n) => {
+    const unit = u || 'nv1';
+    const code = String(c || '').trim();
+    const key = `${unit}|${code}`;
+    if (!vMap.has(key)) {
+      vMap.set(key, { u: unit, c: code, n: n || code, tt25: 0, tt26: 0, tt26_dat: 0, tt26_khac: 0, src: {} });
+    }
+    return vMap.get(key);
+  };
+  const applyAmt = (g, amt, vYear, bkt) => {
+    if (!Number.isFinite(amt) || Math.abs(amt) < 1e-12) return;
+    g.src[bkt] = Number(((g.src[bkt] || 0) + amt).toFixed(6));
+    if (String(vYear) === yrStr) {
+      g.tt26 = Number((g.tt26 + amt).toFixed(6));
+      if (bkt === 'dat') g.tt26_dat = Number((g.tt26_dat + amt).toFixed(6));
+      else g.tt26_khac = Number((g.tt26_khac + amt).toFixed(6));
+    } else {
+      g.tt25 = Number((g.tt25 + amt).toFixed(6));
+    }
+  };
+
+  for (const v of vouchers?.c301_summary || []) {
+    if (!v?.c || !matchesCap(v.s?.[2])) continue;
+    const u = v.u || 'nv1';
+    const srcNorm = String(v.s?.[9] || '').trim().replace(/^0+/, '');
+    if (srcNorm === '53' || srcNorm === '54') {
+      c301OdaKeys.add(`${u}|${String(v.c).trim()}|${srcNorm}|${String(v.y || '')}`);
+    }
+    applyAmt(ensureEntry(u, v.c, v.n), Number(v.a) || 0, v.y, classifySourceCode(v.s?.[9]) || 'other');
+  }
+  for (const v of vouchers?.dc_rows || []) {
+    if (!v?.c || String(v.y) !== yrStr || !matchesCap(v.s?.[2])) continue;
+    applyAmt(ensureEntry(v.u, v.c, v.n), Number(v.a) || 0, v.y, classifySourceCode(v.s?.[9]) || 'other');
+  }
+  for (const v of vouchers?.c205a_rows || []) {
+    if (!v?.c || String(v.y) !== yrStr || !matchesCap(v.s?.[2])) continue;
+    const rawAmt = Number(v.a) || 0;
+    const signedDelta = rawAmt > 0 ? -rawAmt : rawAmt;
+    applyAmt(ensureEntry(v.u, v.c, v.n), signedDelta, v.y, classifySourceCode(v.s?.[9]) || 'other');
+  }
+  for (const v of vouchers?.f53_summary || []) {
+    if (!v?.c || !matchesCap(v.cap)) continue;
+    const u = v.u || 'nv1';
+    const code = String(v.c).trim();
+    const srcNorm = String(v.t || '').trim().replace(/^0+/, '');
+    const y = String(v.y || '');
+    if (c301OdaKeys.has(`${u}|${code}|${srcNorm}|${y}`)) continue;
+    applyAmt(ensureEntry(u, code, v.n), Number(v.a) || 0, y, classifySourceCode(srcNorm) || 'other');
+  }
+
+  const remaining = new Map(vMap);
+  const pgdCodes = new Set();
+  for (const op of projects || []) {
+    if ((op.unit || 'nv1') !== 'nv1' && op.code) pgdCodes.add(String(op.code).trim());
+  }
+  for (const g of vMap.values()) {
+    if (g.u !== 'nv1' && g.c) pgdCodes.add(g.c);
+  }
+  let syncedCount = 0;
+  let resetCount = 0;
+  let addedCount = 0;
+  const warnings = [];
+
+  const nextProjects = (projects || []).map((orig) => {
+    const p = { ...orig };
+    const u = p.unit || 'nv1';
+    const code = String(p.code || '').trim();
+    const key = code ? `${u}|${code}` : '';
+    const inScope = !unitFilter || unitFilter.has(u);
+
+    if (!code || !inScope) return p;
+
+    if (vMap.has(key)) {
+      const g = vMap.get(key);
+      remaining.delete(key);
+      if (p.manualDisb === true) {
+        warnings.push({
+          kind: 'MANUAL_PROTECTED',
+          unit: u,
+          code,
+          name: p.name || code,
+          prevTt26: Number(p.tt26) || 0,
+          voucherTt26: g.tt26,
+          prevTt25: Number(p.tt25) || 0,
+          voucherTt25: g.tt25,
+          note: p.manualDisbNote || 'Dự án cần nhập số thủ công — giữ nguyên số hiện có, cần rà soát bổ sung',
+        });
+        return p;
+      }
+      const prevTt26 = Number(p.tt26) || 0;
+      const prevTt25 = Number(p.tt25) || 0;
+      const changed =
+        Math.abs(prevTt26 - g.tt26) > 1e-6 ||
+        Math.abs(prevTt25 - g.tt25) > 1e-6 ||
+        Math.abs((Number(p.tt26_dat) || 0) - g.tt26_dat) > 1e-6 ||
+        Math.abs((Number(p.tt26_khac) || 0) - g.tt26_khac) > 1e-6 ||
+        JSON.stringify(p.src || {}) !== JSON.stringify(g.src);
+      if (g.tt26 < prevTt26 - 0.01 || g.tt25 < prevTt25 - 0.01) {
+        warnings.push({
+          kind: 'DISB_DROPPED',
+          unit: u,
+          code,
+          name: p.name || code,
+          prevTt26,
+          voucherTt26: g.tt26,
+          prevTt25,
+          voucherTt25: g.tt25,
+          note: 'Số chứng từ giảm so với số hiện tại — kiểm tra xem dự án có nhập thủ công không',
+        });
+      }
+      p.tt25 = g.tt25;
+      p.tt26 = g.tt26;
+      p.tt26_dat = g.tt26_dat;
+      p.tt26_khac = g.tt26_khac;
+      p.src = { ...g.src };
+      if (changed) syncedCount++;
+      return p;
+    }
+
+    if (mode === 'publish-dtkb') {
+      if (p.manualDisb === true) {
+        warnings.push({
+          kind: 'MANUAL_PROTECTED',
+          unit: u,
+          code,
+          name: p.name || code,
+          prevTt26: Number(p.tt26) || 0,
+          voucherTt26: 0,
+          prevTt25: Number(p.tt25) || 0,
+          voucherTt25: 0,
+          note: p.manualDisbNote || 'Dự án cần nhập số thủ công — không xóa số hiện có',
+        });
+        return p;
+      }
+      if (u === 'nv1' && pgdCodes.has(code)) {
+        const hadDisb =
+          Math.abs(Number(p.tt25) || 0) > 1e-6 ||
+          Math.abs(Number(p.tt26) || 0) > 1e-6;
+        if (hadDisb) {
+          warnings.push({
+            kind: 'PGD_BACKED_PRESERVED',
+            unit: u,
+            code,
+            name: p.name || code,
+            prevTt26: Number(p.tt26) || 0,
+            voucherTt26: 0,
+            prevTt25: Number(p.tt25) || 0,
+            voucherTt25: 0,
+            note: 'Dự án có chứng từ ở PGD trực thuộc (vd: Ban phía Bắc -> PGD 4) — giữ nguyên số hiện có',
+          });
+        }
+        return p;
+      }
+      const hadDisb =
+        Math.abs(Number(p.tt25) || 0) > 1e-6 ||
+        Math.abs(Number(p.tt26) || 0) > 1e-6 ||
+        Object.keys(p.src || {}).length > 0;
+      if (hadDisb) {
+        p.tt25 = 0;
+        p.tt26 = 0;
+        p.tt26_dat = 0;
+        p.tt26_khac = 0;
+        p.src = {};
+        resetCount++;
+      }
+    }
+    return p;
+  });
+
+  if (mode === 'publish-dtkb' || mode === 'publish-gdn') {
+    for (const g of remaining.values()) {
+      if (unitFilter && !unitFilter.has(g.u)) continue;
+      if (mode === 'publish-gdn') {
+        const hasOda = Math.abs(g.src.oda || 0) > 1e-9 || Math.abs(g.src.vaylai || 0) > 1e-9;
+        if (!hasOda) continue;
+      }
+      nextProjects.push({
+        row: 0,
+        name: g.n || g.c,
+        code: g.c,
+        investor: g.u === 'nv1' ? 'Chưa phân loại CĐT' : `Đơn vị ${UNIT_LABELS[g.u] || g.u.toUpperCase()}`,
+        cat: '',
+        khv26: 0,
+        tt26: g.tt26,
+        khv25: 0,
+        tt25: g.tt25,
+        khv26_dat: 0,
+        khv26_khac: 0,
+        tt26_dat: g.tt26_dat,
+        tt26_khac: g.tt26_khac,
+        note: '',
+        src: { ...g.src },
+        unit: g.u,
+        outsideKhv: g.u !== 'nv1',
+      });
+      addedCount++;
+    }
+  }
+
+  const totalTt26 = Number(nextProjects.reduce((s, p) => s + (Number(p.tt26) || 0), 0).toFixed(2));
+  const totalTt25 = Number(nextProjects.reduce((s, p) => s + (Number(p.tt25) || 0), 0).toFixed(2));
+  return { projects: nextProjects, syncedCount, resetCount, addedCount, totalTt26, totalTt25, warnings };
+}
+
 export function scopeDatasetForUser(merged, user) {
   const isAdmin = Boolean(user?.isAdmin);
   const isLeader = Boolean(user?.isLeader);
@@ -677,6 +892,7 @@ function sendJson(req, res, status, obj) {
   const acceptEnc = String(req.headers['accept-encoding'] || '');
   const headers = {
     'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
@@ -1344,6 +1560,7 @@ export function createAppServer() {
         if (!chunks.meta.meta.last_uploads) chunks.meta.meta.last_uploads = {};
         let summaryText = '';
         let uploadMetaExtra = {};
+        let syncWarnings = [];
 
         // Step B: Apply staged payload
         if (staged.type === 'gdn') {
@@ -1351,8 +1568,15 @@ export function createAppServer() {
           const kept = (chunks.vouchers.f53_summary || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
           chunks.vouchers.f53_summary = [...kept, ...(staged.data.f53Summary || [])];
           chunks.meta.meta.gdn_53_54_count = chunks.vouchers.f53_summary.length;
-          summaryText = `Publish GDN nguồn 53-54 (${staged.data.f53Summary.length} nhóm)`;
-          uploadMetaExtra = { groupCount: staged.data.f53Summary.length, target: `fiscalDatasets/${year}_vouchers` };
+          const vSync = syncDisbursementsFromVouchers(chunks.projects.projects || [], chunks.vouchers, year, {
+            mode: 'publish-gdn',
+            uploadedUnits: [...uploadedUnits],
+          });
+          syncWarnings = vSync.warnings || [];
+          chunks.projects.projects = vSync.projects;
+          chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary, 'nv1');
+          summaryText = `Publish GDN nguồn 53-54 (${staged.data.f53Summary.length} nhóm; đồng bộ ${vSync.syncedCount} DA, thêm ${vSync.addedCount} DA)`;
+          uploadMetaExtra = { groupCount: staged.data.f53Summary.length, syncedVoucherCount: vSync.syncedCount, warningCount: syncWarnings.length, target: `fiscalDatasets/${year}_vouchers` };
         } else if (staged.type === 'dtkb') {
           const uploadedUnits = new Set(staged.data.units || []);
           const keptC301 = (chunks.vouchers.c301_summary || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
@@ -1366,77 +1590,34 @@ export function createAppServer() {
           chunks.vouchers.c205a_rows = [...keptC205a, ...(staged.data.c205aRows || [])];
           chunks.vouchers.dc_rows = [...keptDC, ...(staged.data.dcRows || [])];
 
-          // Build disbursement map using formula: C301 + DC (same year) - C205a (same year)
           // Isolate cross-year C205a / DC vouchers into cross_year_vouchers for review
-          const newMap = new Map();
-          const ensureProj = (u, c, n) => {
-            const key = `${u || 'nv1'}|${c}`;
-            if (!newMap.has(key)) newMap.set(key, { u: u || 'nv1', c, n: n || c, tt25: 0, tt26: 0, tt26_dat: 0, tt26_khac: 0, src: {} });
-            return newMap.get(key);
-          };
-          const applyAmt = (g, amt, vYear, bkt) => {
-            g.src[bkt] = Number(((g.src[bkt] || 0) + amt).toFixed(6));
-            if (String(vYear) === String(year)) {
-              g.tt26 = Number((g.tt26 + amt).toFixed(6));
-              if (bkt === 'dat') g.tt26_dat = Number((g.tt26_dat + amt).toFixed(6));
-              else g.tt26_khac = Number((g.tt26_khac + amt).toFixed(6));
-            } else {
-              g.tt25 = Number((g.tt25 + amt).toFixed(6));
-            }
-          };
-
-          for (const v of staged.data.c301Summary || []) {
-            if (!v.c) continue;
-            const g = ensureProj(v.u, v.c, v.n);
-            applyAmt(g, Number(v.a) || 0, v.y, classifySourceCode(v.s?.[9]) || 'other');
-          }
-
           const newCrossYear = [];
           for (const v of staged.data.dcRows || []) {
-            if (!v.c) continue;
-            if (String(v.y) === String(year)) {
-              applyAmt(ensureProj(v.u, v.c, v.n), Number(v.a) || 0, v.y, classifySourceCode(v.s?.[9]) || 'other');
-            } else {
-              newCrossYear.push({
-                kind: 'DC', u: v.u || 'nv1', c: v.c, n: v.n || '', voucherYear: String(v.y || ''), fiscalYear: year,
-                srcCode: v.s?.[9] || '', a: Number(v.a) || 0, cnt: v.cnt || 1,
-                reason: `Điều chỉnh khác năm KHV (${v.y || '?'} ≠ ${year}) — chờ chốt logic`,
-              });
-            }
+            if (!v.c || String(v.y) === String(year)) continue;
+            newCrossYear.push({
+              kind: 'DC', u: v.u || 'nv1', c: v.c, n: v.n || '', voucherYear: String(v.y || ''), fiscalYear: year,
+              srcCode: v.s?.[9] || '', a: Number(v.a) || 0, cnt: v.cnt || 1,
+              reason: `Điều chỉnh khác năm KHV (${v.y || '?'} ≠ ${year}) — chờ chốt logic`,
+            });
           }
           for (const v of staged.data.c205aRows || []) {
-            if (!v.c) continue;
-            if (String(v.y) === String(year)) {
-              const rawAmt = Number(v.a) || 0;
-              const signedDelta = rawAmt > 0 ? -rawAmt : rawAmt;
-              applyAmt(ensureProj(v.u, v.c, v.n), signedDelta, v.y, classifySourceCode(v.s?.[9]) || 'other');
-            } else {
-              newCrossYear.push({
-                kind: 'C205a', u: v.u || 'nv1', c: v.c, n: v.n || '', voucherYear: String(v.y || ''), fiscalYear: year,
-                srcCode: v.s?.[9] || '', a: Number(v.a) || 0, cnt: v.cnt || 1,
-                reason: `Nộp trả khác năm KHV (${v.y || '?'} ≠ ${year}) — chờ chốt logic`,
-              });
-            }
+            if (!v.c || String(v.y) === String(year)) continue;
+            newCrossYear.push({
+              kind: 'C205a', u: v.u || 'nv1', c: v.c, n: v.n || '', voucherYear: String(v.y || ''), fiscalYear: year,
+              srcCode: v.s?.[9] || '', a: Number(v.a) || 0, cnt: v.cnt || 1,
+              reason: `Nộp trả khác năm KHV (${v.y || '?'} ≠ ${year}) — chờ chốt logic`,
+            });
           }
           chunks.vouchers.cross_year_vouchers = [...keptCross, ...newCrossYear];
 
-          for (const p of chunks.projects.projects || []) {
-            const key = `${p.unit || 'nv1'}|${p.code}`;
-            if (newMap.has(key)) {
-              const g = newMap.get(key);
-              p.tt25 = g.tt25; p.tt26 = g.tt26; p.tt26_dat = g.tt26_dat; p.tt26_khac = g.tt26_khac; p.src = g.src;
-              newMap.delete(key);
-            }
-          }
-          for (const g of newMap.values()) {
-            chunks.projects.projects.push({
-              row: 0, name: g.n || g.c, code: g.c,
-              investor: g.u === 'nv1' ? 'Chưa phân loại CĐT' : `Đơn vị ${UNIT_LABELS[g.u] || g.u.toUpperCase()}`,
-              cat: '', khv26: 0, tt26: g.tt26, khv25: 0, tt25: g.tt25,
-              khv26_dat: 0, khv26_khac: 0, tt26_dat: g.tt26_dat, tt26_khac: g.tt26_khac,
-              note: '', src: g.src, unit: g.u, outsideKhv: g.u !== 'nv1',
-            });
-          }
+          // Authoritatively sync project disbursements (C301 + same-year DC - same-year C205a + non-overlapping f53)
+          // and reset stale disbursements belonging to uploadedUnits whose vouchers were removed.
+          const vSync = syncDisbursementsFromVouchers(chunks.projects.projects || [], chunks.vouchers, year, {
+            mode: 'publish-dtkb',
+            uploadedUnits: [...uploadedUnits],
+          });
+          syncWarnings = vSync.warnings || [];
+          chunks.projects.projects = vSync.projects;
 
           // Auto-update NV1 Dư tạm ứng (3-6-9) from DTKB vouchers after baseline cutoff
           let advNote = '';
@@ -1467,8 +1648,9 @@ export function createAppServer() {
           }
 
           chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary, 'nv1');
-          summaryText = `Publish DTKB (${staged.data.c301Summary.length} nhóm C301, tách ${newCrossYear.length} nhóm khác năm, đơn vị: ${[...uploadedUnits].join(',')}${advNote})`;
-          uploadMetaExtra = { c301Count: staged.data.c301Summary.length, crossYearCount: chunks.vouchers.cross_year_vouchers.length, target: `fiscalDatasets/${year}_vouchers` };
+          const warnNote = syncWarnings.length ? `; ${syncWarnings.length} DA cần rà soát thủ công/PGD` : '';
+          summaryText = `Publish DTKB (${staged.data.c301Summary.length} nhóm C301, cập nhật ${vSync.syncedCount} DA / thêm ${vSync.addedCount} DA / xóa bóng ${vSync.resetCount} DA, tách ${newCrossYear.length} nhóm khác năm, đơn vị: ${[...uploadedUnits].join(',')}${warnNote}${advNote})`;
+          uploadMetaExtra = { c301Count: staged.data.c301Summary.length, syncedVoucherCount: vSync.syncedCount, warningCount: syncWarnings.length, crossYearCount: chunks.vouchers.cross_year_vouchers.length, target: `fiscalDatasets/${year}_vouchers` };
         } else if (staged.type === 'tabmis') {
           chunks.compare.tabmis = staged.data.byProject || {};
           chunks.compare.tabmisUnitProject = staged.data.byUnitProject || {};
@@ -1537,8 +1719,10 @@ export function createAppServer() {
             if (rb.totalKhv26 <= 0) {
               return sendJson(req, res, 400, { error: 'Hệ thống đã chặn Ghi nhận (Publish) vì tổng KHV năm đọc được bằng 0.' });
             }
+            const vSync = syncDisbursementsFromVouchers(rb.projects, chunks.vouchers, year, { mode: 'khv-sync' });
+            syncWarnings = vSync.warnings || [];
             chunks.projects.khv_ledger = normalizedLedger;
-            chunks.projects.projects = rb.projects;
+            chunks.projects.projects = vSync.projects;
             chunks.projects.khv_rows = appliedRows.map((r) => ({
               id: r.id, row: r.row || 0, sheet: 'KHV', name: r.name, code: r.code || '',
               investor: r.investor, src_grp: r.srcCode, sub_cat: '',
@@ -1551,9 +1735,11 @@ export function createAppServer() {
             chunks.meta.investors_order = rb.investorsOrder;
             chunks.meta.meta.nv1_project_count = rb.nv1Count;
             chunks.meta.meta.investor_count = rb.investorsOrder.length;
+            chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary, 'nv1');
             const totalKhvCur = Number(rb.totalKhv26.toFixed(2));
             const totalKhvKd = Number(rb.totalKhvKd.toFixed(2));
-            summaryText = `Publish KHV ${year} (${rb.nv1Count} DA NV1 + ${rb.pgdLinkedCount} DA PGD, ${normalizedLedger.rows.length} dòng Sổ QĐ, ${normalizedLedger.decisions.length} QĐ, tổng ${(totalKhvCur + totalKhvKd).toLocaleString('vi-VN')} Trđ)`;
+            const warnNote = syncWarnings.length ? `; ${syncWarnings.length} DA cần rà soát thủ công` : '';
+            summaryText = `Publish KHV ${year} (${rb.nv1Count} DA NV1 + ${rb.pgdLinkedCount} DA PGD, ${normalizedLedger.rows.length} dòng Sổ QĐ, ${normalizedLedger.decisions.length} QĐ, tổng ${(totalKhvCur + totalKhvKd).toLocaleString('vi-VN')} Trđ; đồng bộ chứng từ ${vSync.syncedCount} DA${warnNote})`;
             uploadMetaExtra = {
               projectCount: rb.nv1Count,
               pgdLinkedCount: rb.pgdLinkedCount,
@@ -1562,6 +1748,8 @@ export function createAppServer() {
               totalKhvCur,
               totalKhvKd,
               totalKhv: Number((totalKhvCur + totalKhvKd).toFixed(2)),
+              syncedVoucherCount: vSync.syncedCount,
+              warningCount: syncWarnings.length,
               bySourceTotals: rb.bySourceTotals,
               keepExistingKhvKd,
               target: `fiscalDatasets/${year}_projects`,
@@ -1608,6 +1796,7 @@ export function createAppServer() {
                 tt26_dat: ex ? (ex.tt26_dat || 0) : 0,
                 tt26_khac: ex ? (ex.tt26_khac || 0) : 0,
                 src: ex ? (ex.src || {}) : {},
+                ...(ex?.manualDisb ? { manualDisb: true, manualDisbNote: ex.manualDisbNote || '' } : {}),
                 unit: 'nv1',
                 outsideKhv: false,
               });
@@ -1617,19 +1806,25 @@ export function createAppServer() {
               .filter((ep) => (ep.unit || 'nv1') !== 'nv1')
               .map((ep) => (ep.code && seenNewCodes.has(ep.code) ? { ...ep, linkedNv1Khv: true } : ep));
 
-            chunks.projects.projects = [...updatedNv1, ...pgdProjects];
+            const vSync = syncDisbursementsFromVouchers([...updatedNv1, ...pgdProjects], chunks.vouchers, year, { mode: 'khv-sync' });
+            syncWarnings = vSync.warnings || [];
+            chunks.projects.projects = vSync.projects;
             chunks.projects.khv_rows = staged.data.khv_rows || [];
             chunks.meta.investors_order = Array.from(new Set(updatedNv1.map((p) => p.investor).filter(Boolean)));
             chunks.meta.meta.nv1_project_count = updatedNv1.length;
             chunks.meta.meta.investor_count = chunks.meta.investors_order.length;
+            chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary, 'nv1');
             const totalKhvCur = Number(updatedNv1.reduce((a, p) => a + (p.khv26 || 0), 0).toFixed(2));
             const totalKhvKd = Number(updatedNv1.reduce((a, p) => a + (p.khv25 || 0), 0).toFixed(2));
-            summaryText = `Publish KHV ${year} (${updatedNv1.length} dự án, ${chunks.meta.investors_order.length} CĐT, tổng ${(totalKhvCur + totalKhvKd).toLocaleString('vi-VN')} Trđ)`;
+            const warnNote = syncWarnings.length ? `; ${syncWarnings.length} DA cần rà soát thủ công` : '';
+            summaryText = `Publish KHV ${year} (${updatedNv1.length} dự án, ${chunks.meta.investors_order.length} CĐT, tổng ${(totalKhvCur + totalKhvKd).toLocaleString('vi-VN')} Trđ; đồng bộ chứng từ ${vSync.syncedCount} DA${warnNote})`;
             uploadMetaExtra = {
               projectCount: updatedNv1.length,
               totalKhvCur,
               totalKhvKd,
               totalKhv: Number((totalKhvCur + totalKhvKd).toFixed(2)),
+              syncedVoucherCount: vSync.syncedCount,
+              warningCount: syncWarnings.length,
               keepExistingKhvKd,
               target: `fiscalDatasets/${year}_projects`,
             };
@@ -1657,7 +1852,7 @@ export function createAppServer() {
           action: 'PUBLISH_DATA', actorEmail: user.email, actorRole: user.role, fiscalYear: year,
           target: staged.type, summary: `${summaryText} (backup: ${backupId || 'none'})`,
         });
-        return sendJson(req, res, 200, { ok: true, fiscalYear: year, backupId, summary: summaryText });
+        return sendJson(req, res, 200, { ok: true, fiscalYear: year, backupId, summary: summaryText, warnings: syncWarnings });
       }
 
       // ---- Inline KHV Ledger Save & Report Sync ----
@@ -1695,7 +1890,7 @@ export function createAppServer() {
               total += rounded;
             }
           }
-          const rawCode = String(r.code || '').trim().replace(/\.0$/, '');
+          const rawCode = String(r.code || '').trim().replace(/\.0$/, '').replace(/\s+/g, '');
           const code = /^\d{5,12}$/.test(rawCode) ? rawCode : '';
           const srcCode = String(r.srcCode || '').trim().replace(/\.0$/, '').replace(/^0+/, '') || '44';
           return {
@@ -1718,13 +1913,14 @@ export function createAppServer() {
           return sendJson(req, res, 400, { error: 'Hệ thống đã chặn lưu vì tổng KHV năm bằng 0.' });
         }
 
+        const vSync = syncDisbursementsFromVouchers(rb.projects, chunks.vouchers, year, { mode: 'khv-sync' });
         const backupId = await createYearBackup(year, user.email, `Trước lưu & đồng bộ Sổ QĐ KHV (${body.note || 'Chỉnh sửa trực tiếp'})`);
         const reportDate = String(body.reportDate || chunks.meta.meta.report_date || fmtDateVN(new Date())).slice(0, 32);
         chunks.meta.meta.report_date = reportDate;
         if (!chunks.meta.meta.last_uploads) chunks.meta.meta.last_uploads = {};
 
         chunks.projects.khv_ledger = normalizedLedger;
-        chunks.projects.projects = rb.projects;
+        chunks.projects.projects = vSync.projects;
         chunks.projects.khv_rows = rows.map((r) => ({
           id: r.id, row: r.row, sheet: 'KHV', name: r.name, code: r.code,
           investor: r.investor, src_grp: r.srcCode, sub_cat: '',
@@ -1737,12 +1933,16 @@ export function createAppServer() {
         chunks.meta.investors_order = rb.investorsOrder;
         chunks.meta.meta.nv1_project_count = rb.nv1Count;
         chunks.meta.meta.investor_count = rb.investorsOrder.length;
+        chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary || [], 'nv1');
 
         const totalKhvCur = Number(rb.totalKhv26.toFixed(2));
         const totalKhvKd = Number(rb.totalKhvKd.toFixed(2));
-        const prevFilename = chunks.meta.meta.last_uploads.khv?.filename || 'Sổ QĐ KHV trực tuyến';
+        const baseFilename = String(chunks.meta.meta.last_uploads.khv?.filename || 'Sổ QĐ KHV trực tuyến')
+          .replace(/\s*\(Đồng bộ Sổ QĐ.*$/i, '')
+          .trim() || 'Sổ QĐ KHV trực tuyến';
         chunks.meta.meta.last_uploads.khv = {
-          filename: body.note ? `${prevFilename} (${String(body.note).slice(0, 40)})` : prevFilename,
+          filename: baseFilename,
+          lastNote: body.note ? String(body.note).slice(0, 120) : '',
           uploadedAt: new Date().toISOString(),
           uploadedBy: user.email,
           projectCount: rb.nv1Count,
@@ -1752,12 +1952,17 @@ export function createAppServer() {
           totalKhvCur,
           totalKhvKd,
           totalKhv: Number((totalKhvCur + totalKhvKd).toFixed(2)),
+          syncedVoucherCount: vSync.syncedCount,
+          warningCount: (vSync.warnings || []).length,
+          totalTt26: vSync.totalTt26,
+          totalTt25: vSync.totalTt25,
           bySourceTotals: rb.bySourceTotals,
           keepExistingKhvKd,
           target: `fiscalDatasets/${year}_projects`,
         };
 
-        const summary = `Lưu & đồng bộ Sổ QĐ KHV ${year} (${rows.length} dòng, ${decisions.length} QĐ, KHV năm ${totalKhvCur.toLocaleString('vi-VN')} Trđ, kéo dài ${totalKhvKd.toLocaleString('vi-VN')} Trđ)`;
+        const warnNote = (vSync.warnings || []).length ? `; ${vSync.warnings.length} DA cần rà soát thủ công` : '';
+        const summary = `Lưu & đồng bộ Sổ QĐ KHV ${year} (${rows.length} dòng, ${decisions.length} QĐ, KHV năm ${totalKhvCur.toLocaleString('vi-VN')} Trđ, kéo dài ${totalKhvKd.toLocaleString('vi-VN')} Trđ; đồng bộ chứng từ ${vSync.syncedCount} DA${warnNote})`;
         const snap = buildSnapshotEntry(reportDate, body.note || 'Đồng bộ Sổ QĐ KHV', chunks);
         if (!Array.isArray(chunks.meta.snapshots)) chunks.meta.snapshots = [];
         const exIdx = chunks.meta.snapshots.findIndex((s) => s.date === reportDate);
@@ -1779,6 +1984,10 @@ export function createAppServer() {
           totalKhv26: rb.totalKhv26,
           nv1Khv26: rb.nv1Khv26,
           totalKhvKd: rb.totalKhvKd,
+          totalTt26: vSync.totalTt26,
+          totalTt25: vSync.totalTt25,
+          syncedVoucherCount: vSync.syncedCount,
+          warnings: vSync.warnings || [],
           projectCount: rb.nv1Count,
           pgdLinkedCount: rb.pgdLinkedCount,
           ledgerRowCount: rows.length,

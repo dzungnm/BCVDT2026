@@ -602,6 +602,7 @@ function populateDashProjectSelect() {
     `<option value="ALL">Tất cả dự án (${list.length})</option>` +
     list.map((p) => `<option value="${escapeHtml(projKey(p))}">${escapeHtml(p.name.length > 72 ? p.name.slice(0, 72) + '…' : p.name)}</option>`).join('');
   if ([...projSel.options].some((o) => o.value === cur)) projSel.value = cur;
+  else projSel.value = 'ALL';
 }
 function heatCell(tt, khv) {
   if (!khv || Math.abs(khv) < 1e-9) return `<td class="center"><span class="heat-box heat-na">—</span></td>`;
@@ -2164,7 +2165,8 @@ function renderKhvLedger() {
   tbody.querySelectorAll('.khv-code-inp').forEach((inp) => {
     inp.addEventListener('change', (e) => {
       const rid = e.target.dataset.rid;
-      const val = String(e.target.value || '').trim().replace(/\.0$/, '');
+      const val = String(e.target.value || '').trim().replace(/\.0$/, '').replace(/\s+/g, '');
+      e.target.value = val;
       const row = (state.khvLedger.rows || []).find((x) => x.id === rid);
       if (!row) return;
       row.code = val;
@@ -2373,6 +2375,10 @@ async function saveKhvLedger() {
     showToast('Tài khoản của bạn không có quyền lưu Sổ QĐ KHV.', 'error');
     return;
   }
+  const activeEl = document.activeElement;
+  if (activeEl && (activeEl.classList?.contains('khv-num-inp') || activeEl.classList?.contains('khv-code-inp'))) {
+    activeEl.blur();
+  }
   const btn = document.getElementById('btn-khv-save-sync');
   if (btn) { btn.disabled = true; btn.textContent = 'Đang lưu & đồng bộ…'; }
   try {
@@ -2394,7 +2400,13 @@ async function saveKhvLedger() {
     state.khvDirty = false;
     await loadDatasetForYear(state.activeYear);
     appendLog(`✅ ${r.summary}`);
-    showToast(r.summary || 'Đã lưu & đồng bộ Sổ QĐ KHV sang Báo cáo!');
+    const warns = Array.isArray(r.warnings) ? r.warnings : [];
+    if (warns.length) {
+      warns.slice(0, 10).forEach((w) => appendLog(`⚠️ [${w.code}] ${w.name}: ${w.note} (giữ/cũ ${Number(w.prevTt26 || 0).toLocaleString('vi-VN')} Trđ vs chứng từ ${Number(w.voucherTt26 || 0).toLocaleString('vi-VN')} Trđ)`));
+    }
+    const extraSync = r.syncedVoucherCount ? ` · Đã khớp lại chứng từ cho ${r.syncedVoucherCount} DA` : '';
+    const extraWarn = warns.length ? ` · ⚠ ${warns.length} DA cần rà soát thủ công (xem nhật ký)` : '';
+    showToast(`${r.summary || 'Đã lưu & đồng bộ Sổ QĐ KHV sang Báo cáo!'}${extraSync}${extraWarn}`);
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
@@ -3473,7 +3485,12 @@ function bindEvents() {
       if (ab) { ab.classList.add('hidden'); ab.innerHTML = ''; }
       await loadDatasetForYear(state.activeYear);
       appendLog(`✅ PUBLISH thành công: ${r.summary}`);
-      showToast(`Đã ghi nhận dữ liệu vào niên độ ${state.activeYear} (đã tạo bản sao lưu tự động)!`);
+      const pWarns = Array.isArray(r.warnings) ? r.warnings : [];
+      if (pWarns.length) {
+        pWarns.slice(0, 10).forEach((w) => appendLog(`⚠️ [${w.code}] ${w.name}: ${w.note} (giữ/cũ ${Number(w.prevTt26 || 0).toLocaleString('vi-VN')} Trđ vs chứng từ ${Number(w.voucherTt26 || 0).toLocaleString('vi-VN')} Trđ)`));
+      }
+      const pWarnNote = pWarns.length ? ` ⚠ ${pWarns.length} DA cần rà soát thủ công (xem nhật ký).` : '';
+      showToast(`Đã ghi nhận dữ liệu vào niên độ ${state.activeYear} (đã tạo bản sao lưu tự động)!${pWarnNote}`);
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
