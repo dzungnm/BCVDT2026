@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { processDTKBFiles, classifySourceCode, DEFAULT_REPORT_SOURCES, buildDcReview, processTabmisFiles } from '../lib/processors.js';
+import { processDTKBFiles, classifySourceCode, DEFAULT_REPORT_SOURCES, buildDcReview, processTabmisFiles, diffVoucherLedger, applyVoucherLedgerMerge, aggregateDtkbVouchers, aggregateGdnVouchers } from '../lib/processors.js';
 import {
   scopeDatasetForUser,
   normalizeUsersList,
@@ -426,5 +426,70 @@ test('v2.10 compareProjectCodeAsc sorts coded projects ascending numerically and
   const sorted = [...arr].sort(compareProjectCodeAsc);
   assert.deepEqual(sorted.map((x) => x.code || x.name), ['7004692', '8057549', '8194062', 'Dự án A chưa mã', 'Dự án B chưa mã']);
 });
+
+test('v2.11 diffVoucherLedger & applyVoucherLedgerMerge handle DTKB new dates (CT or HT), past-date suggestions, cumulative missing, and incremental period uploads', () => {
+  const existing = [
+    { sheet: 'C301', u: 'nv1', soCT: 'CT01', maHoSo: 'H1', ngayCT: '2026-01-15', ngayHT: '2026-01-16', c: '8000001', n: 'DA 1', hmTm: 'HM1', s: ['8211', '9251', '2', '8000001', '', '', '', '0', '2261', '44'], y: '2026', amtVnd: 100000000 },
+    { sheet: 'C301', u: 'nv1', soCT: 'CT02', maHoSo: 'H2', ngayCT: '2026-12-20', ngayHT: '2026-12-20', c: '8000002', n: 'DA 2', hmTm: 'HM2', s: ['8211', '9251', '2', '8000002', '', '', '', '0', '2261', '44'], y: '2026', amtVnd: 200000000 },
+  ];
+
+  // Case 1: Cumulative upload with 1 matched, 1 new by ngayHT > maxNgayHT (even though ngayCT <= maxNgayCT), 2 past additions (1 DC recommended, 1 old C301), and 1 missing old (CT02 cancelled)
+  const incomingCum = [
+    existing[0], // matched
+    { sheet: 'C301', u: 'nv1', soCT: 'CT03', maHoSo: 'H3', ngayCT: '2026-12-20', ngayHT: '2026-12-22', c: '8000003', n: 'DA 3', hmTm: 'HM3', s: ['8211', '9251', '2', '8000003', '', '', '', '0', '2261', '44'], y: '2026', amtVnd: 300000000 }, // NEW by ngayHT!
+    { sheet: 'DC', u: 'nv1', soCT: 'DC01', maHoSo: 'H4', ngayCT: '2026-12-10', ngayHT: '2026-12-11', c: '8000001', n: 'DA 1', hmTm: 'HM1', s: ['8211', '9251', '2', '8000001', '', '', '', '0', '2261', '44'], y: '2026', amtVnd: -50000000 }, // PAST recommended (DC)
+    { sheet: 'C301', u: 'nv1', soCT: 'CT99', maHoSo: 'H9', ngayCT: '2026-06-01', ngayHT: '2026-06-01', c: '8000001', n: 'DA 1', hmTm: 'HM1', s: ['8211', '9251', '2', '8000001', '', '', '', '0', '2261', '44'], y: '2026', amtVnd: 40000000 }, // PAST other (not recommended)
+  ];
+  const d1 = diffVoucherLedger(existing, incomingCum);
+  assert.equal(d1.unitMeta.nv1.isCumulative, true);
+  assert.equal(d1.matchedCount, 1);
+  assert.equal(d1.newRows.length, 1);
+  assert.equal(d1.newRows[0].soCT, 'CT03');
+  assert.equal(d1.pastAdditions.length, 2);
+  assert.equal(d1.pastAdditions.find((x) => x.soCT === 'DC01').recommended, true);
+  assert.equal(d1.pastAdditions.find((x) => x.soCT === 'CT99').recommended, false);
+  assert.equal(d1.missingOld.length, 1);
+  assert.equal(d1.missingOld[0].soCT, 'CT02');
+
+  // Approve only DC01, keep CT02 (do NOT remove missing)
+  const m1 = applyVoucherLedgerMerge(existing, d1, {
+    approvePastKeys: [d1.pastAdditions.find((x) => x.soCT === 'DC01').vKey],
+    removeMissingKeys: [],
+  });
+  assert.equal(m1.stats.totalCount, 4); // CT01 + CT02 + CT03 + DC01
+  assert.equal(m1.watermarks.nv1.maxNgayHT, '2026-12-22');
+  const agg = aggregateDtkbVouchers(m1.rows);
+  assert.equal(agg.c301Summary.length, 3);
+  assert.equal(agg.dcRows.length, 1);
+
+  // Case 2: Incremental period upload (only Dec 25..31) -> must NOT flag Jan/Dec20 rows as missingOld!
+  const incomingInc = [
+    { sheet: 'C301', u: 'nv1', soCT: 'CT04', maHoSo: 'H5', ngayCT: '2026-12-28', ngayHT: '2026-12-28', c: '8000004', n: 'DA 4', hmTm: 'HM4', s: ['8211', '9251', '2', '8000004', '', '', '', '0', '2261', '44'], y: '2026', amtVnd: 150000000 },
+  ];
+  const d2 = diffVoucherLedger(m1.rows, incomingInc, m1.watermarks);
+  assert.equal(d2.unitMeta.nv1.isCumulative, false);
+  assert.equal(d2.missingOld.length, 0);
+  assert.equal(d2.newRows.length, 1);
+});
+
+test('v2.11 diffVoucherLedger & aggregateGdnVouchers support GDN 9.5 (sources 53/54) incremental updates', () => {
+  const existingGdn = [
+    { sheet: 'GDN', u: 'gd4', maHoSo: 'G1', soCT: 'GDN01', ngayCT: '2026-03-10', ngayHT: '2026-03-12', c: '7975392', n: 'ODA', cap: '2', t: '53', y: '2026', amtVnd: 50000000000, a: 50000 },
+  ];
+  const incomingGdn = [
+    existingGdn[0],
+    { sheet: 'GDN', u: 'gd4', maHoSo: 'G2', soCT: 'GDN02', ngayCT: '2026-12-15', ngayHT: '2026-12-16', c: '7975392', n: 'ODA', cap: '2', t: '54', y: '2026', amtVnd: 12000000000, a: 12000 },
+    { sheet: 'GDN', u: 'gd4', maHoSo: 'G3', soCT: 'GDN00', ngayCT: '2026-02-05', ngayHT: '2026-02-06', c: '7975392', n: 'ODA', cap: '2', t: '53', y: '2026', amtVnd: 5000000000, a: 5000 }, // past!
+  ];
+  const d = diffVoucherLedger(existingGdn, incomingGdn);
+  assert.equal(d.matchedCount, 1);
+  assert.equal(d.newRows.length, 1);
+  assert.equal(d.pastAdditions.length, 1);
+  const m = applyVoucherLedgerMerge(existingGdn, d, { approvePastKeys: [d.pastAdditions[0].vKey] });
+  const f53 = aggregateGdnVouchers(m.rows);
+  assert.equal(f53.find((x) => x.t === '53').a, 55000);
+  assert.equal(f53.find((x) => x.t === '54').a, 12000);
+});
+
 
 

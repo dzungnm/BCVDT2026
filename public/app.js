@@ -3410,6 +3410,104 @@ function showUploadPreview(res) {
     khvBox.innerHTML = '';
   }
 
+  const vdiffBox = document.getElementById('preview-vdiff-box');
+  if (vdiffBox) {
+    const vd = res.preview.incrementalDiff;
+    if (vd && vd.unitMeta && Object.keys(vd.unitMeta).length) {
+      vdiffBox.classList.remove('hidden');
+      const isGdn = vd.kind === 'gdn5354';
+      const unitRows = Object.values(vd.unitMeta).map((um) => `<tr>
+        <td class="center" style="font-weight:700;">${escapeHtml(TREASURY_UNIT_NAMES[um.unit] || um.unit)}</td>
+        <td class="center"><span class="pill ${um.isInitialBaseline ? 'pill-indigo' : (um.isCumulative ? 'pill-teal' : 'pill-sky')}">${escapeHtml(um.modeLabel)}</span></td>
+        <td class="center mono">${escapeHtml(um.prevMaxNgayCT || '—')} / ${escapeHtml(um.prevMaxNgayHT || '—')}</td>
+        <td class="center mono">${escapeHtml(um.newMaxNgayCT || '—')} / ${escapeHtml(um.newMaxNgayHT || '—')}</td>
+        <td class="center tabular-nums">${um.matchedCount}</td>
+        <td class="center tabular-nums text-teal" style="font-weight:700;">+${um.newCount}</td>
+        <td class="center tabular-nums ${um.pastCount ? 'text-amber' : ''}" style="font-weight:700;">${um.pastCount}</td>
+        <td class="center tabular-nums ${um.missingCount ? 'text-rose' : ''}" style="font-weight:700;">${um.missingCount}</td>
+      </tr>`).join('');
+
+      let html = `<div class="card-flush card-teal">
+        <div class="card-head card-head-teal row-between">
+          <strong>📅 Đối soát theo Ngày chứng từ &amp; Ngày hạch toán (${isGdn ? 'Giấy đề nghị 9.5 — Nguồn 53/54' : 'Chứng từ ĐTKB 9.6'})</strong>
+          <span class="pill pill-teal">+${vd.newCount} mới · ${vd.matchedCount} trùng bỏ qua</span>
+        </div>
+        <div class="table-wrap-sm">
+          <table class="data-table"><thead><tr><th class="center">Đơn vị GN</th><th class="center">Chế độ nhận diện</th><th class="center">Mốc cũ (CT / HT)</th><th class="center">Mốc file mới (CT / HT)</th><th class="center">Trùng (Bỏ qua)</th><th class="center">Mới (Tự cập nhật)</th><th class="center">Quá khứ thêm</th><th class="center">Không còn trên file</th></tr></thead><tbody>${unitRows}</tbody></table>
+        </div>
+      </div>`;
+
+      const past = Array.isArray(vd.pastAdditions) ? vd.pastAdditions : [];
+      if (past.length) {
+        html += `<div class="card-flush card-amber">
+          <div class="card-head card-head-amber row-between" style="flex-wrap:wrap;gap:8px;">
+            <strong>⚠ Gợi ý rà soát ${vd.pastCount} chứng từ NGÀY QUÁ KHỨ mới xuất hiện (${Number(vd.pastAmountMillion || 0).toLocaleString('vi-VN')} Trđ — KHÔNG tự động cộng)</strong>
+            <div class="row-wrap" style="gap:6px;">
+              <button type="button" class="btn btn-light btn-sm" id="btn-vdiff-past-rec">Chọn mục gợi ý</button>
+              <button type="button" class="btn btn-light btn-sm" id="btn-vdiff-past-all">Chọn tất cả</button>
+              <button type="button" class="btn btn-light btn-sm" id="btn-vdiff-past-none">Bỏ chọn hết</button>
+            </div>
+          </div>
+          <div class="table-wrap-sm" style="max-height:240px;overflow-y:auto;">
+            <table class="data-table"><thead><tr><th class="center" style="width:36px;">Duyệt</th><th class="center">Loại</th><th class="center">ĐV</th><th>Số CT</th><th class="center">Ngày CT</th><th class="center">Ngày HT</th><th>Mã DA</th><th class="center">Nguồn</th><th class="num">Số tiền (đ)</th><th>Hướng gợi ý rà soát</th></tr></thead><tbody>
+              ${past.map((r) => `<tr>
+                <td class="center"><input type="checkbox" class="vdiff-past-chk" data-vkey="${escapeHtml(r.vKey)}" data-rec="${r.recommended ? '1' : '0'}" ${r.recommended ? 'checked' : ''} /></td>
+                <td class="center"><span class="pill ${r.sheet === 'DC' ? 'pill-indigo' : r.sheet === 'C205a' ? 'pill-amber' : 'pill-slate'}">${escapeHtml(r.sheet)}</span></td>
+                <td class="center mono">${escapeHtml(TREASURY_UNIT_NAMES[r.u] || r.u)}</td>
+                <td class="mono" style="font-size:11px;">${escapeHtml(r.soCT || '—')}</td>
+                <td class="center mono">${escapeHtml(r.ngayCT || '—')}</td>
+                <td class="center mono">${escapeHtml(r.ngayHT || '—')}</td>
+                <td class="mono">${escapeHtml(r.c || '—')}</td>
+                <td class="center mono">${escapeHtml(r.src || '—')}</td>
+                <td class="num tabular-nums">${Math.round(Number(r.amtVnd) || 0).toLocaleString('vi-VN')}</td>
+                <td style="font-size:11px;">${r.recommended ? '<span class="pill pill-emerald" style="margin-right:4px;">Gợi ý bổ sung</span>' : '<span class="pill pill-amber" style="margin-right:4px;">Cần kiểm tra</span>'}${escapeHtml(r.suggestion)}</td>
+              </tr>`).join('')}
+            </tbody></table>
+          </div>
+        </div>`;
+      }
+
+      const miss = Array.isArray(vd.missingOld) ? vd.missingOld : [];
+      if (miss.length) {
+        html += `<div class="card-flush card-rose">
+          <div class="card-head card-head-rose row-between" style="flex-wrap:wrap;gap:8px;">
+            <strong>🛑 Cảnh báo ${vd.missingCount} chứng từ cũ KHÔNG còn trên file lũy kế mới (có thể đã hủy trên KBNN)</strong>
+            <span class="text-muted" style="font-size:11px;color:#881337;">Mặc định GIỮ LẠI. Chỉ tích chọn dòng muốn GỠ BỎ khỏi hệ thống.</span>
+          </div>
+          <div class="table-wrap-sm" style="max-height:200px;overflow-y:auto;">
+            <table class="data-table"><thead><tr><th class="center" style="width:48px;">Gỡ bỏ</th><th class="center">Loại</th><th class="center">ĐV</th><th>Số CT</th><th class="center">Ngày CT</th><th class="center">Ngày HT</th><th>Mã DA</th><th class="center">Nguồn</th><th class="num">Số tiền (đ)</th></tr></thead><tbody>
+              ${miss.map((r) => `<tr>
+                <td class="center"><input type="checkbox" class="vdiff-miss-chk" data-vkey="${escapeHtml(r.vKey)}" /></td>
+                <td class="center"><span class="pill pill-rose">${escapeHtml(r.sheet)}</span></td>
+                <td class="center mono">${escapeHtml(TREASURY_UNIT_NAMES[r.u] || r.u)}</td>
+                <td class="mono" style="font-size:11px;">${escapeHtml(r.soCT || '—')}</td>
+                <td class="center mono">${escapeHtml(r.ngayCT || '—')}</td>
+                <td class="center mono">${escapeHtml(r.ngayHT || '—')}</td>
+                <td class="mono">${escapeHtml(r.c || '—')}</td>
+                <td class="center mono">${escapeHtml(r.src || '—')}</td>
+                <td class="num tabular-nums">${Math.round(Number(r.amtVnd) || 0).toLocaleString('vi-VN')}</td>
+              </tr>`).join('')}
+            </tbody></table>
+          </div>
+        </div>`;
+      }
+
+      vdiffBox.innerHTML = html;
+      vdiffBox.querySelector('#btn-vdiff-past-rec')?.addEventListener('click', () => {
+        vdiffBox.querySelectorAll('.vdiff-past-chk').forEach((c) => { c.checked = c.dataset.rec === '1'; });
+      });
+      vdiffBox.querySelector('#btn-vdiff-past-all')?.addEventListener('click', () => {
+        vdiffBox.querySelectorAll('.vdiff-past-chk').forEach((c) => { c.checked = true; });
+      });
+      vdiffBox.querySelector('#btn-vdiff-past-none')?.addEventListener('click', () => {
+        vdiffBox.querySelectorAll('.vdiff-past-chk').forEach((c) => { c.checked = false; });
+      });
+    } else {
+      vdiffBox.classList.add('hidden');
+      vdiffBox.innerHTML = '';
+    }
+  }
+
   const dcBox = document.getElementById('preview-dc-box');
   if (dcBox) {
     const dcRows = Array.isArray(res.preview.dcReview) ? res.preview.dcReview : [];
@@ -4457,6 +4555,8 @@ function bindEvents() {
   document.getElementById('btn-cancel-preview').addEventListener('click', () => {
     state.stagedPreview = null;
     document.getElementById('proc-preview-panel').classList.add('hidden');
+    const vdB = document.getElementById('preview-vdiff-box');
+    if (vdB) { vdB.classList.add('hidden'); vdB.innerHTML = ''; }
     const dcB = document.getElementById('preview-dc-box');
     if (dcB) { dcB.classList.add('hidden'); dcB.innerHTML = ''; }
     const ab = document.getElementById('preview-adv-box');
@@ -4480,6 +4580,10 @@ function bindEvents() {
     document.querySelectorAll('.prev-adv-hm').forEach((el) => { if (el.value.trim()) advanceResolutions.manualHmMap[el.dataset.id] = el.value.trim(); });
     document.querySelectorAll('.prev-adv-year').forEach((el) => { if (el.value) advanceResolutions.crossYearChoices[el.dataset.id] = el.value; });
     document.querySelectorAll('.prev-adv-dc').forEach((el) => { if (el.value) advanceResolutions.dcDecisions[el.dataset.id] = el.value; });
+    const voucherDiffDecisions = {
+      approvePastKeys: Array.from(document.querySelectorAll('.vdiff-past-chk:checked')).map((el) => el.dataset.vkey).filter(Boolean),
+      removeMissingKeys: Array.from(document.querySelectorAll('.vdiff-miss-chk:checked')).map((el) => el.dataset.vkey).filter(Boolean),
+    };
     const dcApplyEl = document.getElementById('prev-dc-apply');
     const applyDc = dcApplyEl ? Boolean(dcApplyEl.checked) : true;
     const btn = document.getElementById('btn-publish-staged');
@@ -4493,11 +4597,14 @@ function bindEvents() {
           note: document.getElementById('pub-note').value.trim(),
           khvResolutions,
           advanceResolutions,
+          voucherDiffDecisions,
           applyDc,
         }),
       });
       state.stagedPreview = null;
       document.getElementById('proc-preview-panel').classList.add('hidden');
+      const vdB = document.getElementById('preview-vdiff-box');
+      if (vdB) { vdB.classList.add('hidden'); vdB.innerHTML = ''; }
       const dcB = document.getElementById('preview-dc-box');
       if (dcB) { dcB.classList.add('hidden'); dcB.innerHTML = ''; }
       const ab = document.getElementById('preview-adv-box');

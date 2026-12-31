@@ -14,6 +14,10 @@ import {
   computeAdvanceAgingFromLots,
   processGDNFiles,
   processDTKBFiles,
+  aggregateGdnVouchers,
+  aggregateDtkbVouchers,
+  diffVoucherLedger,
+  applyVoucherLedgerMerge,
   processTraCuuAndEnrich,
   processTabmisFiles,
   processTHBCFile,
@@ -1067,6 +1071,36 @@ async function saveAuxAdvances(year, auxObj, actorEmail) {
   });
 }
 
+async function loadVoucherLedger(year) {
+  const empty = { dtkb: { rows: [], watermarks: {} }, gdn5354: { rows: [], watermarks: {} } };
+  const doc = await fsGet('fiscalDatasets', `${year}_voucher_ledger`);
+  if (!doc) return empty;
+  try {
+    const raw = doc.payloadGzipB64
+      ? zlib.gunzipSync(Buffer.from(doc.payloadGzipB64, 'base64')).toString('utf8')
+      : (doc.payload || '{}');
+    const parsed = JSON.parse(raw);
+    return {
+      dtkb: { rows: Array.isArray(parsed?.dtkb?.rows) ? parsed.dtkb.rows : [], watermarks: parsed?.dtkb?.watermarks || {} },
+      gdn5354: { rows: Array.isArray(parsed?.gdn5354?.rows) ? parsed.gdn5354.rows : [], watermarks: parsed?.gdn5354?.watermarks || {} },
+    };
+  } catch (_e) {
+    return empty;
+  }
+}
+
+async function saveVoucherLedger(year, ledgerObj, actorEmail) {
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify(ledgerObj || { dtkb: { rows: [], watermarks: {} }, gdn5354: { rows: [], watermarks: {} } }), 'utf8'), { level: 9 });
+  await fsSet('fiscalDatasets', `${year}_voucher_ledger`, {
+    fiscalYear: Number(year),
+    chunkType: 'voucher_ledger',
+    updatedAt: new Date().toISOString(),
+    updatedBy: actorEmail,
+    sizeBytes: gz.length,
+    payloadGzipB64: gz.toString('base64'),
+  });
+}
+
 function mergeChunks(chunks) {
   return {
     ...(chunks.meta || {}),
@@ -1702,20 +1736,64 @@ export function createAppServer() {
           const list = files.files || [];
           if (!list.length) return sendJson(req, res, 400, { error: 'Chưa chọn file Giấy đề nghị.' });
           const result = processGDNFiles(list);
-          const units = Array.from(new Set(result.f53Summary.map((x) => x.u)));
+          const units = Array.from(new Set((result.gdnVouchers || []).map((x) => x.u)));
           const totalMillion = Number(result.f53Summary.reduce((a, x) => a + x.a, 0).toFixed(2));
+
+          // Compare against stored GDN 53-54 voucher ledger & detect C301 overlap
+          const [vLedger, curChunks] = await Promise.all([loadVoucherLedger(fiscalYear), loadYearChunks(fiscalYear)]);
+          const diff = diffVoucherLedger(vLedger.gdn5354?.rows || [], result.gdnVouchers || [], vLedger.gdn5354?.watermarks || {});
+          const c301Set = new Set((curChunks?.vouchers?.c301_summary || []).map((r) => `${r.u || 'nv1'}|${r.c || ''}|${String(r.s?.[9] || '').replace(/^0+/, '')}`));
+          const overlapKeys = new Set();
+          for (const r of result.gdnVouchers || []) {
+            const ok = `${r.u}|${r.c}|${r.t}`;
+            if (c301Set.has(ok)) overlapKeys.add(ok);
+          }
+          const newAmtMil = Number((diff.newRows.reduce((s, x) => s + (Number(x.amtVnd) || 0), 0) / 1e6).toFixed(2));
+          const pastAmtMil = Number((diff.pastAdditions.reduce((s, x) => s + (Number(x.amtVnd) || 0), 0) / 1e6).toFixed(2));
+          const incrementalDiff = {
+            kind: 'gdn5354',
+            unitMeta: diff.unitMeta,
+            matchedCount: diff.matchedCount,
+            newCount: diff.newRows.length,
+            newAmountMillion: newAmtMil,
+            pastCount: diff.pastAdditions.length,
+            pastAmountMillion: pastAmtMil,
+            missingCount: diff.missingOld.length,
+            c301OverlapCount: overlapKeys.size,
+            pastAdditions: diff.pastAdditions.slice(0, 150).map((r) => ({
+              vKey: r.vKey, sheet: r.sheet, u: r.u, soCT: r.soCT, ngayCT: r.ngayCT, ngayHT: r.ngayHT,
+              c: r.c, n: r.n, src: r.t, y: r.y, amtVnd: r.amtVnd, reasonCode: r.reasonCode, suggestion: r.suggestion, recommended: r.recommended,
+            })),
+            missingOld: diff.missingOld.slice(0, 150).map((r) => ({
+              vKey: r.vKey, sheet: r.sheet, u: r.u, soCT: r.soCT, ngayCT: r.ngayCT, ngayHT: r.ngayHT,
+              c: r.c, n: r.n, src: r.t, y: r.y, amtVnd: r.amtVnd, suggestion: r.suggestion,
+            })),
+          };
+
           const preview = {
-            type: 'gdn', title: 'Giấy đề nghị (9.5 — Nguồn 53 & 54)', fiscalYear,
+            type: 'gdn', title: 'Giấy đề nghị (9.5 — Nguồn 53 & 54 · Đối soát theo ngày)', fiscalYear,
             metrics: [
               { label: 'Tổng dòng gốc', value: result.totalRows },
               { label: 'Dòng nguồn 53 & 54', value: result.rows5354Count },
-              { label: 'Tổng tiền 53–54 (Trđ)', value: totalMillion },
-              { label: 'Đơn vị phát hiện', value: units.join(', ') || 'Không có' },
+              { label: 'Khớp cũ / Phát sinh MỚI', value: `${diff.matchedCount} trùng · +${diff.newRows.length} mới (${newAmtMil.toLocaleString('vi-VN')} Trđ)` },
+              { label: 'Quá khứ thêm / Đã hủy', value: `${diff.pastAdditions.length} quá khứ · ${diff.missingOld.length} không còn trên file` },
+              { label: 'Tổng tiền 53–54 file (Trđ)', value: totalMillion },
+              { label: 'Đơn vị phát hiện', value: units.map((u) => UNIT_LABELS[u] || u).join(', ') || 'Không có' },
             ],
-            warnings: result.rows5354Count === 0 ? ['Không phát hiện dòng nguồn 53 hoặc 54 trong file đã chọn.'] : [],
+            warnings: [
+              ...(result.rows5354Count === 0 ? ['Không phát hiện dòng nguồn 53 hoặc 54 trong file đã chọn.'] : []),
+              ...(diff.pastAdditions.length ? [`Phát hiện ${diff.pastAdditions.length} giấy đề nghị 53–54 có Ngày CT/HT QUÁ KHỨ mới xuất hiện (${pastAmtMil.toLocaleString('vi-VN')} Trđ) — không tự động cộng, vui lòng tích chọn duyệt bên dưới.`] : []),
+              ...(diff.missingOld.length ? [`Phát hiện ${diff.missingOld.length} giấy đề nghị 53–54 cũ không còn trên file lũy kế mới (có thể đã hủy) — chọn Gỡ bỏ bên dưới nếu đúng đã hủy.`] : []),
+              ...(overlapKeys.size ? [`Có ${overlapKeys.size} cặp (Đơn vị | Mã DA | Nguồn 53/54) đã tồn tại trên ĐTKB C301 — hệ thống tự động chống cộng đúp khi đồng bộ báo cáo giải ngân.`] : []),
+            ],
+            incrementalDiff,
           };
           const canPub = canUserUpload(user, 'gdn');
-          const stageId = canPub ? stageUpload({ type: 'gdn', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '), preview, data: { f53Summary: result.f53Summary, units } }) : null;
+          const stageId = canPub ? stageUpload({
+            type: 'gdn', fiscalYear, actorEmail: user.email, filename: list.map((f) => f.originalname).join(', '),
+            preview,
+            data: { f53Summary: result.f53Summary, gdnVouchers: result.gdnVouchers || [], units },
+          }) : null;
           return sendJson(req, res, 200, { ...result, preview, stageId, canPublish: canPub });
         }
 
@@ -1724,13 +1802,36 @@ export function createAppServer() {
           const list = files.files || [];
           if (!list.length) return sendJson(req, res, 400, { error: 'Chưa chọn file Chứng từ ĐTKB.' });
           const result = processDTKBFiles(list);
-          const units = Object.keys(result.byUnitStats || {});
+          const units = Array.from(new Set([...Object.keys(result.byUnitStats || {}), ...(result.dtkbVouchers || []).map((r) => r.u)]));
           const crossYearC205a = (result.c205aRows || []).filter((r) => r.y && String(r.y) !== String(fiscalYear));
           const crossYearDC = (result.dcRows || []).filter((r) => r.y && String(r.y) !== String(fiscalYear));
 
+          // Compare against stored DTKB detailed voucher ledger (Ngày CT & Ngày HT)
+          const [curChunks, vLedger] = await Promise.all([loadYearChunks(fiscalYear), loadVoucherLedger(fiscalYear)]);
+          const diff = diffVoucherLedger(vLedger.dtkb?.rows || [], result.dtkbVouchers || [], vLedger.dtkb?.watermarks || {});
+          const newAmtMil = Number((diff.newRows.filter((x) => x.sheet === 'C301').reduce((s, x) => s + (Number(x.amtVnd) || 0), 0) / 1e6).toFixed(2));
+          const pastAmtMil = Number((diff.pastAdditions.reduce((s, x) => s + (Number(x.amtVnd) || 0), 0) / 1e6).toFixed(2));
+          const incrementalDiff = {
+            kind: 'dtkb',
+            unitMeta: diff.unitMeta,
+            matchedCount: diff.matchedCount,
+            newCount: diff.newRows.length,
+            newAmountMillion: newAmtMil,
+            pastCount: diff.pastAdditions.length,
+            pastAmountMillion: pastAmtMil,
+            missingCount: diff.missingOld.length,
+            pastAdditions: diff.pastAdditions.slice(0, 150).map((r) => ({
+              vKey: r.vKey, sheet: r.sheet, u: r.u, soCT: r.soCT, ngayCT: r.ngayCT, ngayHT: r.ngayHT,
+              c: r.c, n: r.n, src: r.s?.[9] || '', y: r.y, amtVnd: r.amtVnd, reasonCode: r.reasonCode, suggestion: r.suggestion, recommended: r.recommended,
+            })),
+            missingOld: diff.missingOld.slice(0, 150).map((r) => ({
+              vKey: r.vKey, sheet: r.sheet, u: r.u, soCT: r.soCT, ngayCT: r.ngayCT, ngayHT: r.ngayHT,
+              c: r.c, n: r.n, src: r.s?.[9] || '', y: r.y, amtVnd: r.amtVnd, suggestion: r.suggestion,
+            })),
+          };
+
           // Preview incremental impact on Dư tạm ứng (3-6-9) for NV1 without mutating state
           let advancePreview = null;
-          const curChunks = await loadYearChunks(fiscalYear);
           if (curChunks?.advances?.groups?.length) {
             const aux = await loadAuxAdvances(fiscalYear);
             const codeToInv = {};
@@ -1762,24 +1863,27 @@ export function createAppServer() {
           const dcAlertCnt = dcReview.filter((x) => x.flags.length > 0).length;
 
           const preview = {
-            type: 'dtkb', title: 'Chứng từ ĐTKB (9.6 — Tách sheet động)', fiscalYear,
+            type: 'dtkb', title: 'Chứng từ ĐTKB (9.6 — Đối soát Ngày CT / Ngày HT)', fiscalYear,
             metrics: [
               { label: 'Tổng dòng chứng từ', value: result.totalRows },
-              { label: 'Nhóm C301', value: result.c301Count },
-              { label: 'Dòng C302 / C205a / DC', value: `${result.c302Count} / ${result.c205aCount} / ${result.dcCount}` },
-              { label: 'Tổng tiền C301 (Trđ)', value: Number(result.totalAmountMillion.toFixed(2)) },
+              { label: 'Khớp cũ / Phát sinh MỚI', value: `${diff.matchedCount} trùng · +${diff.newRows.length} mới (C301: ${newAmtMil.toLocaleString('vi-VN')} Trđ)` },
+              { label: 'Quá khứ thêm / Đã hủy', value: `${diff.pastAdditions.length} quá khứ · ${diff.missingOld.length} không còn trên file` },
+              { label: 'Nhóm C301 · C302/C205a/DC', value: `${result.c301Count} · ${result.c302Count}/${result.c205aCount}/${result.dcCount}` },
               { label: 'Khác năm KHV (tách riêng)', value: `${crossYearC205a.length} C205a / ${crossYearDC.length} DC` },
               { label: 'Đơn vị', value: units.map((u) => UNIT_LABELS[u] || u).join(', ') },
               ...(advancePreview ? [{ label: 'Cập nhật Dư TU NV1', value: `+${advancePreview.appliedTuCount} TU / −${advancePreview.appliedHuCount} HU / −${advancePreview.appliedNtCount} NT (chờ duyệt: ${advancePreview.missingHmTm.length + advancePreview.unmatchedYear.length + advancePreview.dcPending.length})` }] : []),
             ],
             warnings: [
               ...(result.totalRows === 0 ? ['Không đọc được dòng chứng từ nào — kiểm tra lại mẫu file 9.6.'] : []),
+              ...(diff.pastAdditions.length ? [`Phát hiện ${diff.pastAdditions.length} chứng từ có Ngày CT & Ngày HT QUÁ KHỨ mới xuất hiện (${pastAmtMil.toLocaleString('vi-VN')} Trđ) — không tự động cộng, vui lòng rà soát & tích chọn bên dưới.`] : []),
+              ...(diff.missingOld.length ? [`Phát hiện ${diff.missingOld.length} chứng từ cũ không còn trên file lũy kế mới (có thể đã hủy trên KBNN) — chọn Gỡ bỏ bên dưới nếu đúng đã hủy.`] : []),
               ...(dcReview.length ? [`Phát hiện ${dcReview.length} nhóm chứng từ Điều chỉnh (DC)${dcAlertCnt ? ` (${dcAlertCnt} nhóm cần rà soát nguồn/cấp/xuyên năm/chuyển mã)` : ''} — vui lòng kiểm tra khung DC bên dưới trước khi Publish. Sheet C302 chỉ dùng cho Dư TU 3–6–9.`] : []),
               ...((crossYearC205a.length || crossYearDC.length) ? [`Có ${crossYearC205a.length + crossYearDC.length} nhóm chứng từ C205a/DC khác năm KHV ${fiscalYear} — sẽ tách vào mục rà soát để chốt logic trước khi cộng/trừ.`] : []),
               ...(advancePreview?.missingHmTm?.length ? [`Phát hiện ${advancePreview.missingHmTm.length} chứng từ tạm ứng/hoàn ứng thiếu mã HM-TM (Cột I) — vui lòng chọn/gõ mã bổ sung bên dưới trước khi Publish.`] : []),
               ...(advancePreview?.unmatchedYear?.length ? [`Phát hiện ${advancePreview.unmatchedYear.length} chứng từ HU/NT lệch hoặc thiếu số dư cùng Năm KHV — sẽ đưa vào danh sách rà soát.`] : []),
               ...(advancePreview?.dcPending?.length ? [`Phát hiện ${advancePreview.dcPending.length} chứng từ DC liên quan tạm ứng — vui lòng chọn hướng xử lý (Tăng/Giảm/Giữ dấu/Bỏ qua).`] : []),
             ],
+            incrementalDiff,
             advancePreview,
             dcReview,
           };
@@ -1792,6 +1896,7 @@ export function createAppServer() {
               c302Summary: result.c302Summary || [],
               c205aRows: result.c205aRows,
               dcRows: result.dcRows || [],
+              dtkbVouchers: result.dtkbVouchers || [],
               advanceVouchers: result.advanceVouchers || [],
               budgetLevelStats: result.budgetLevelStats || {},
               units,
@@ -2020,10 +2125,19 @@ export function createAppServer() {
         const activeReportSources = acPublish.allowedReportSources || [...DEFAULT_REPORT_SOURCES];
 
         // Step B: Apply staged payload
+        const voucherDiffDecisions = body.voucherDiffDecisions && typeof body.voucherDiffDecisions === 'object' ? body.voucherDiffDecisions : {};
         if (staged.type === 'gdn') {
           const uploadedUnits = new Set(staged.data.units || []);
+          const vLedger = await loadVoucherLedger(year);
+          const diff = diffVoucherLedger(vLedger.gdn5354?.rows || [], staged.data.gdnVouchers || [], vLedger.gdn5354?.watermarks || {});
+          const mergedGdn = applyVoucherLedgerMerge(vLedger.gdn5354?.rows || [], diff, voucherDiffDecisions);
+          vLedger.gdn5354 = { rows: mergedGdn.rows, watermarks: mergedGdn.watermarks };
+          await saveVoucherLedger(year, vLedger, user.email);
+
+          const unitGdnRows = mergedGdn.rows.filter((r) => uploadedUnits.has(r.u || 'nv1'));
+          const unitF53Summary = aggregateGdnVouchers(unitGdnRows);
           const kept = (chunks.vouchers.f53_summary || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
-          chunks.vouchers.f53_summary = [...kept, ...(staged.data.f53Summary || [])];
+          chunks.vouchers.f53_summary = [...kept, ...unitF53Summary];
           chunks.meta.meta.gdn_53_54_count = chunks.vouchers.f53_summary.length;
           const vSync = syncDisbursementsFromVouchers(chunks.projects.projects || [], chunks.vouchers, year, {
             mode: 'publish-gdn',
@@ -2031,26 +2145,37 @@ export function createAppServer() {
             allowedSources: activeReportSources,
           });
           syncWarnings = vSync.warnings || [];
-          chunks.projects.projects = vSync.projects;
-          chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary, 'nv1');
-          summaryText = `Publish GDN nguồn 53-54 (${staged.data.f53Summary.length} nhóm; đồng bộ ${vSync.syncedCount} DA, thêm ${vSync.addedCount} DA)`;
-          uploadMetaExtra = { groupCount: staged.data.f53Summary.length, syncedVoucherCount: vSync.syncedCount, warningCount: syncWarnings.length, target: `fiscalDatasets/${year}_vouchers` };
+          const consGdn = consolidateProjectsByDisbursementUnit(vSync.projects, chunks.vouchers, chunks.projects.khv_ledger, chunks.projects.khvkd_ledger);
+          chunks.projects.projects = consGdn.projects;
+          chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary, 'ALL');
+          const ms = mergedGdn.stats;
+          summaryText = `Publish GDN 53–54 (+${ms.addedNewCount} mới, +${ms.addedPastCount} quá khứ duyệt, −${ms.removedMissingCount} gỡ hủy → ${unitF53Summary.length} nhóm; đồng bộ ${vSync.syncedCount} DA)`;
+          uploadMetaExtra = { groupCount: unitF53Summary.length, syncedVoucherCount: vSync.syncedCount, warningCount: syncWarnings.length, diffStats: ms, watermarks: mergedGdn.watermarks, target: `fiscalDatasets/${year}_vouchers` };
         } else if (staged.type === 'dtkb') {
           const uploadedUnits = new Set(staged.data.units || []);
+          const vLedger = await loadVoucherLedger(year);
+          const diff = diffVoucherLedger(vLedger.dtkb?.rows || [], staged.data.dtkbVouchers || [], vLedger.dtkb?.watermarks || {});
+          const mergedDtkb = applyVoucherLedgerMerge(vLedger.dtkb?.rows || [], diff, voucherDiffDecisions);
+          vLedger.dtkb = { rows: mergedDtkb.rows, watermarks: mergedDtkb.watermarks };
+          await saveVoucherLedger(year, vLedger, user.email);
+
+          const unitDtkbRows = mergedDtkb.rows.filter((r) => uploadedUnits.has(r.u || 'nv1'));
+          const unitAgg = aggregateDtkbVouchers(unitDtkbRows);
+
           const keptC301 = (chunks.vouchers.c301_summary || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
           const keptC302 = (chunks.vouchers.c302_rows || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
           const keptC205a = (chunks.vouchers.c205a_rows || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
           const keptDC = (chunks.vouchers.dc_rows || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
           const keptCross = (chunks.vouchers.cross_year_vouchers || []).filter((x) => !uploadedUnits.has(x.u || 'nv1'));
 
-          chunks.vouchers.c301_summary = [...keptC301, ...(staged.data.c301Summary || [])];
-          chunks.vouchers.c302_rows = [...keptC302, ...(staged.data.c302Summary || [])];
-          chunks.vouchers.c205a_rows = [...keptC205a, ...(staged.data.c205aRows || [])];
-          chunks.vouchers.dc_rows = [...keptDC, ...(staged.data.dcRows || [])];
+          chunks.vouchers.c301_summary = [...keptC301, ...(unitAgg.c301Summary || [])];
+          chunks.vouchers.c302_rows = [...keptC302, ...(unitAgg.c302Summary || [])];
+          chunks.vouchers.c205a_rows = [...keptC205a, ...(unitAgg.c205aRows || [])];
+          chunks.vouchers.dc_rows = [...keptDC, ...(unitAgg.dcRows || [])];
 
           // Isolate cross-year C205a / DC vouchers into cross_year_vouchers for review
           const newCrossYear = [];
-          for (const v of staged.data.dcRows || []) {
+          for (const v of unitAgg.dcRows || []) {
             if (!v.c || String(v.y) === String(year)) continue;
             newCrossYear.push({
               kind: 'DC', u: v.u || 'nv1', c: v.c, n: v.n || '', voucherYear: String(v.y || ''), fiscalYear: year,
@@ -2058,7 +2183,7 @@ export function createAppServer() {
               reason: `Điều chỉnh khác năm KHV (${v.y || '?'} ≠ ${year}) — chờ chốt logic`,
             });
           }
-          for (const v of staged.data.c205aRows || []) {
+          for (const v of unitAgg.c205aRows || []) {
             if (!v.c || String(v.y) === String(year)) continue;
             newCrossYear.push({
               kind: 'C205a', u: v.u || 'nv1', c: v.c, n: v.n || '', voucherYear: String(v.y || ''), fiscalYear: year,
@@ -2077,9 +2202,10 @@ export function createAppServer() {
             applyDc,
           });
           syncWarnings = vSync.warnings || [];
-          chunks.projects.projects = vSync.projects;
+          const consDtkb = consolidateProjectsByDisbursementUnit(vSync.projects, chunks.vouchers, chunks.projects.khv_ledger, chunks.projects.khvkd_ledger);
+          chunks.projects.projects = consDtkb.projects;
 
-          // Auto-update NV1 Dư tạm ứng (3-6-9) from DTKB vouchers after baseline cutoff
+          // Auto-update NV1 Dư tạm ứng (3-6-9) from DTKB vouchers after baseline cutoff (keeps ngayCT for aging)
           let advNote = '';
           if (chunks.advances?.groups?.length && Array.isArray(staged.data.advanceVouchers) && uploadedUnits.has('nv1')) {
             const aux = await loadAuxAdvances(year);
@@ -2107,10 +2233,11 @@ export function createAppServer() {
             advNote = `; Dư TU NV1: +${applied.preview.appliedTu.length} TU, −${applied.preview.appliedHu.length} HU, −${applied.preview.appliedNt.length} NT, ${applied.preview.appliedDc.length} ĐC (${pCnt} chờ rà soát)`;
           }
 
-          chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary, 'nv1');
+          chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary, 'ALL');
+          const ms = mergedDtkb.stats;
           const warnNote = syncWarnings.length ? `; ${syncWarnings.length} DA cần rà soát thủ công/PGD` : '';
-          summaryText = `Publish DTKB (${staged.data.c301Summary.length} nhóm C301, cập nhật ${vSync.syncedCount} DA / thêm ${vSync.addedCount} DA / xóa bóng ${vSync.resetCount} DA, tách ${newCrossYear.length} nhóm khác năm, đơn vị: ${[...uploadedUnits].join(',')}${warnNote}${advNote})`;
-          uploadMetaExtra = { c301Count: staged.data.c301Summary.length, syncedVoucherCount: vSync.syncedCount, warningCount: syncWarnings.length, crossYearCount: chunks.vouchers.cross_year_vouchers.length, target: `fiscalDatasets/${year}_vouchers` };
+          summaryText = `Publish DTKB (+${ms.addedNewCount} mới, +${ms.addedPastCount} quá khứ duyệt, −${ms.removedMissingCount} gỡ hủy → ${unitAgg.c301Summary.length} nhóm C301, cập nhật ${vSync.syncedCount} DA, đơn vị: ${[...uploadedUnits].join(',')}${warnNote}${advNote})`;
+          uploadMetaExtra = { c301Count: unitAgg.c301Summary.length, syncedVoucherCount: vSync.syncedCount, warningCount: syncWarnings.length, crossYearCount: chunks.vouchers.cross_year_vouchers.length, diffStats: ms, watermarks: mergedDtkb.watermarks, target: `fiscalDatasets/${year}_vouchers` };
         } else if (staged.type === 'tabmis') {
           chunks.compare.tabmis = staged.data.byProject || {};
           chunks.compare.tabmisUnitProject = staged.data.byUnitProject || {};
