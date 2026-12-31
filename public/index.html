@@ -462,6 +462,7 @@
                 <span class="text-muted">Ngày số liệu:</span>
                 <input id="hop-report-date" type="text" value="24/12/2026" class="inp inp-sm" style="width:105px;" />
               </label>
+              <label class="chk-lbl" title="Ẩn các dự án và Chủ đầu tư có Kế hoạch vốn = 0 trên báo cáo họp"><input type="checkbox" id="hop-hide-zero" checked /><span>Ẩn DA/CĐT không có KHV</span></label>
             </div>
           </div>
           <div class="card-flush">
@@ -836,9 +837,8 @@
           <div class="subtab-group">
             <button data-proc-sub="tools" class="subtab-btn active" type="button">1. Tiền xử lý &amp; Nạp file</button>
             <button data-proc-sub="khv-ledger" class="subtab-btn" type="button">2. Sổ QĐ KHV (Năm nay &amp; Kéo dài)</button>
-            <button data-proc-sub="khv-audit" class="subtab-btn" type="button">3. Đối chiếu KHV, DC khác năm &amp; Gợi ý mã</button>
-            <button data-proc-sub="investors" class="subtab-btn" type="button">4. Danh mục Chủ đầu tư</button>
-            <button data-proc-sub="coa" class="subtab-btn" type="button">5. Bộ lọc 10 phân đoạn (K → T)</button>
+            <button data-proc-sub="khv-audit" class="subtab-btn" type="button">3. Đối chiếu KHV, DC khác năm &amp; Nhập thủ công GN</button>
+            <button data-proc-sub="coa" class="subtab-btn" type="button">4. Bộ lọc 10 phân đoạn (K → T)</button>
           </div>
           <span class="text-muted" style="font-size:12px;">Luồng rà soát an toàn: <strong>👁 Xem trước</strong> → <strong>💾 Lưu</strong> → <strong>🔄 Đồng bộ báo cáo</strong></span>
         </div>
@@ -1167,64 +1167,33 @@
           </div>
 
           <div class="card-flush card-amber">
-            <div class="card-head card-head-amber">
-              <strong>Bổ sung thanh toán &amp; ghi chú thủ công (Cá nhân)</strong>
-              <input id="rec-manual-search" type="text" placeholder="Lọc tên / mã / CĐT..." class="inp inp-sm" style="width:210px;" />
-            </div>
-            <div class="table-wrap-sm">
-              <table class="data-table">
-                <thead><tr><th>Dự án</th><th>Mã DA</th><th class="num">Tổng KHV</th><th class="num">TT hiện có</th><th class="num">Bổ sung TT (<span class="unit-lbl">Triệu đồng</span>)</th><th>Ghi chú</th></tr></thead>
-                <tbody id="rec-manual-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-
-        <!-- Subtab 4: Quản lý Danh mục Chủ đầu tư, Tên rút gọn & Gợi ý gộp trùng -->
-        <div id="proc-panel-investors" class="section-stack hidden">
-          <div class="card card-teal section-stack" style="gap:10px;">
-            <div class="row-between">
+            <div class="card-head card-head-amber" style="flex-wrap:wrap;gap:8px;">
               <div>
-                <strong>Thêm mới Chủ đầu tư &amp; Cấu hình tên rút gọn</strong>
-                <div class="text-muted" style="font-size:11.5px;">Chủ đầu tư mới sẽ xuất hiện ngay trong danh sách chọn khi thêm/sửa dự án ở Sổ QĐ KHV. Tên rút gọn được dùng trên Heatmap và biểu đồ (rê chuột vẫn hiện tên đầy đủ).</div>
+                <strong>✏️ Nhập thủ công số giải ngân &amp; Bảo vệ dự án (Toàn hệ thống)</strong>
+                <div class="text-muted" style="font-size:11px;color:#78350f;">Tìm bất kỳ dự án nào (kể cả dự án đã có chứng từ như <code>8181721</code>) để nhập số TT kéo dài / TT năm nay thủ công. Tích <strong>Bảo vệ</strong> để hệ thống không ghi đè khi nạp file ĐTKB mới.</div>
               </div>
               <div class="row-wrap" style="gap:6px;">
-                <button id="btn-inv-preview" class="btn btn-light btn-sm" type="button">👁 Xem trước</button>
-                <button id="btn-inv-save-catalog" class="btn btn-indigo btn-sm" type="button">💾 Lưu danh mục</button>
-                <button id="btn-inv-sync" class="btn btn-teal btn-sm" type="button">🔄 Đồng bộ báo cáo</button>
+                <select id="rec-manual-filter" class="sel inp-sm">
+                  <option value="ALL">Tất cả dự án</option>
+                  <option value="MANUAL">Đang nhập thủ công</option>
+                  <option value="NO_VOUCHER">Chưa có chứng từ ĐTKB</option>
+                </select>
+                <input id="rec-manual-search" type="text" placeholder="Tìm mã DA (vd: 8181721), tên DA..." class="inp inp-sm" style="width:220px;" />
+                <button id="btn-manual-preview" class="btn btn-light btn-sm" type="button">👁 Xem trước</button>
+                <button id="btn-manual-save" class="btn btn-teal btn-sm" type="button">💾 Lưu &amp; Đồng bộ</button>
               </div>
             </div>
-            <div id="inv-review-panel" class="preview-card hidden" style="padding:10px 14px;">
+            <div id="manual-review-panel" class="hidden" style="padding:10px 14px;background:#f0fdfa;border-bottom:1px solid #99f6e4;">
               <div class="row-between" style="margin-bottom:6px;">
-                <strong style="color:#0f766e;">👁 Xem trước thay đổi tên rút gọn Chủ đầu tư</strong>
-                <button id="btn-inv-review-close" class="btn btn-light btn-sm" type="button">Đóng</button>
+                <strong style="color:#0f766e;">👁 Xem trước các dự án chỉnh sửa số giải ngân thủ công</strong>
+                <button id="btn-manual-review-close" class="btn btn-light btn-sm" type="button">Đóng</button>
               </div>
-              <div id="inv-review-body"></div>
-            </div>
-            <div class="grid grid-3" style="align-items:end;background:#f8fafc;padding:10px;border-radius:10px;border:1px solid #e2e8f0;">
-              <div><label class="field-lbl">Tên Chủ đầu tư đầy đủ</label><input id="inv-new-full" type="text" placeholder="Vd: Ban QLDA ĐTXD khu vực..." class="inp inp-sm" style="width:100%;" /></div>
-              <div><label class="field-lbl">Tên rút gọn (hiển thị biểu đồ / Heatmap)</label><input id="inv-new-short" type="text" placeholder="Vd: BQLDA khu vực..." class="inp inp-sm" style="width:100%;" /></div>
-              <div><button id="btn-inv-add-new" class="btn btn-indigo" type="button" style="width:100%;">+ Thêm Chủ đầu tư mới</button></div>
-            </div>
-          </div>
-
-          <div id="inv-dup-card" class="card-flush card-amber">
-            <div class="card-head card-head-amber">
-              <strong>🔗 Gợi ý gộp tên Chủ đầu tư trùng nhau / gần giống nhau</strong>
-              <span id="inv-dup-badge" class="pill pill-amber">0 gợi ý</span>
-            </div>
-            <div id="inv-dup-body" style="padding:10px 14px;"></div>
-          </div>
-
-          <div class="card-flush">
-            <div class="card-head">
-              <strong>Danh mục Chủ đầu tư hiện có (<span id="inv-cat-count">0</span> CĐT — tách biệt hoàn toàn khỏi Đơn vị giải ngân)</strong>
-              <input id="inv-cat-search" type="text" placeholder="Tìm Chủ đầu tư..." class="inp inp-sm" style="width:220px;" />
+              <div id="manual-review-body"></div>
             </div>
             <div class="table-wrap-sm" style="max-height:420px;">
               <table class="data-table">
-                <thead><tr><th class="center" style="width:40px;">TT</th><th>Tên Chủ đầu tư đầy đủ</th><th style="min-width:220px;">Tên rút gọn (Heatmap / Biểu đồ)</th><th class="center">Số DA</th><th class="num">Tổng KHV</th></tr></thead>
-                <tbody id="inv-cat-tbody"></tbody>
+                <thead><tr><th class="center" style="width:68px;" title="Giữ nguyên số thủ công khi nạp ĐTKB mới">Bảo vệ</th><th>Mã DA</th><th>Dự án / Chủ đầu tư</th><th class="center">ĐV GN</th><th class="num">Tổng KHV (<span class="unit-lbl">Triệu đồng</span>)</th><th class="num" style="min-width:120px;">TT Kéo dài (<span class="unit-lbl">Triệu đồng</span>)</th><th class="num" style="min-width:120px;">TT Năm nay (<span class="unit-lbl">Triệu đồng</span>)</th><th style="min-width:180px;">Ghi chú thủ công</th></tr></thead>
+                <tbody id="rec-manual-tbody"></tbody>
               </table>
             </div>
           </div>

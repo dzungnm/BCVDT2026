@@ -1293,6 +1293,7 @@ function renderHop() {
   const dStr = document.getElementById('hop-report-date').value || state.reportDate;
   const srcModeLbl = document.getElementById('hop-source-mode').selectedOptions[0].text;
   const ctmtMap = getCtmtqgMap();
+  const hideZeroKhv = Boolean(document.getElementById('hop-hide-zero')?.checked);
   state.reportDate = dStr;
   document.querySelectorAll('.hop-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.hopView === state.hopView));
   document.getElementById('hop-expand-controls')?.classList.toggle('hidden', state.hopView === 'inth');
@@ -1311,7 +1312,7 @@ function renderHop() {
   if (state.hopView === 'kd') {
     document.getElementById('hop-preview-title').textContent = `BÁO CÁO SỐ LIỆU GIẢI NGÂN KHV KÉO DÀI (${yr - 1} → ${yr})`;
     document.getElementById('hop-preview-sub').textContent = `(Số liệu đến ngày ${dStr}) — Nguồn: ${srcModeLbl} — ĐVT: ${uLbl}`;
-    const groups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (Math.abs(p.khv25) > 1e-9 || Math.abs(p.tt25) > 1e-9));
+    const groups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (hideZeroKhv ? Math.abs(p.khv25) > 1e-9 : (Math.abs(p.khv25) > 1e-9 || Math.abs(p.tt25) > 1e-9)));
     const tk = groups.flatMap((g) => g[1]).reduce((a, p) => a + p.khv25, 0);
     const tt = groups.flatMap((g) => g[1]).reduce((a, p) => a + p.tt25, 0);
     thead.innerHTML = `<tr><th class="center">TT</th><th>Dự án / Chủ đầu tư</th><th class="center">Mã DA</th><th class="num">KHV kéo dài</th><th class="num">Thanh toán KD</th><th class="num">Còn lại</th><th class="num">Tỷ lệ</th><th>Ghi chú</th></tr>`;
@@ -1329,7 +1330,7 @@ function renderHop() {
   } else if (state.hopView === 'cur') {
     document.getElementById('hop-preview-title').textContent = `BÁO CÁO SỐ LIỆU GIẢI NGÂN KHV NĂM ${yr}`;
     document.getElementById('hop-preview-sub').textContent = `(Số liệu đến ngày ${dStr}) — Nguồn: ${srcModeLbl} — ĐVT: ${uLbl}`;
-    const groups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (Math.abs(p.khv26) > 1e-9 || Math.abs(pTt26Adj(p)) > 1e-9));
+    const groups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (hideZeroKhv ? Math.abs(p.khv26) > 1e-9 : (Math.abs(p.khv26) > 1e-9 || Math.abs(pTt26Adj(p)) > 1e-9)));
     const tot = groups.flatMap((g) => g[1]).reduce((a, p) => {
       const t26 = pTt26Adj(p), tk = p.tt26_khac + Number(state.manualAdj[projKey(p)] || 0);
       return { k: a.k + p.khv26, kd: a.kd + p.khv26_dat, kk: a.kk + p.khv26_khac, t: a.t + t26, td: a.td + p.tt26_dat, tk: a.tk + tk };
@@ -1355,7 +1356,7 @@ function renderHop() {
   } else if (state.hopView === 'in') {
     document.getElementById('hop-preview-title').textContent = `CHI TIẾT GIẢI NGÂN TỪNG DỰ ÁN NĂM ${yr}`;
     document.getElementById('hop-preview-sub').textContent = `(Số liệu đến ngày ${dStr}) — Nguồn: ${srcModeLbl} — ĐVT: ${uLbl}`;
-    const groups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap));
+    const groups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (!hideZeroKhv || Math.abs(p.khv25 + p.khv26) > 1e-9));
     const tot = groups.flatMap((g) => g[1]).reduce((a, p) => ({ kd: a.kd + p.khv25, k26: a.k26 + p.khv26, tkd: a.tkd + p.tt25, t26: a.t26 + pTt26Adj(p) }), { kd: 0, k26: 0, tkd: 0, t26: 0 });
     thead.innerHTML = `<tr><th rowspan="2" class="center">TT</th><th rowspan="2">Dự án / Chủ đầu tư</th><th rowspan="2" class="center">Mã DA</th><th rowspan="2" class="num">KH ĐTC ${yr}</th><th colspan="2" class="center">Trong đó</th><th rowspan="2" class="num">Tổng TT</th><th colspan="2" class="center bg-teal-soft">Trong đó</th><th rowspan="2" class="num">Tỷ lệ</th><th rowspan="2">Ghi chú</th></tr><tr><th class="num">KHV KD</th><th class="num">KHV ${yr}</th><th class="num bg-teal-soft">TT KD</th><th class="num bg-teal-soft">TT ${yr}</th></tr>`;
     let html = `<tr class="row-total"><td></td><td>TỔNG SỐ</td><td></td><td class="num">${fmtNum(tot.kd + tot.k26)}</td><td class="num">${fmtNum(tot.kd)}</td><td class="num">${fmtNum(tot.k26)}</td><td class="num text-teal">${fmtNum(tot.tkd + tot.t26)}</td><td class="num">${fmtNum(tot.tkd)}</td><td class="num">${fmtNum(tot.t26)}</td><td class="num text-teal">${fmtPct(tot.tkd + tot.t26, tot.kd + tot.k26)}</td><td></td></tr>`;
@@ -1375,7 +1376,9 @@ function renderHop() {
   } else {
     document.getElementById('hop-preview-title').textContent = `TỔNG HỢP GIẢI NGÂN THEO CHỦ ĐẦU TƯ NĂM ${yr}`;
     document.getElementById('hop-preview-sub').textContent = `(Số liệu đến ngày ${dStr}) — Nguồn: ${srcModeLbl} — ĐVT: ${uLbl}`;
-    const list = getInvestorTotals(true, (p) => matchHopSourceMode(p, ctmtMap)).sort((a, b) => b.pct - a.pct);
+    const list = getInvestorTotals(true, (p) => matchHopSourceMode(p, ctmtMap) && (!hideZeroKhv || Math.abs(p.khv25 + p.khv26) > 1e-9))
+      .filter((x) => !hideZeroKhv || Math.abs(x.totKhv) > 1e-9)
+      .sort((a, b) => b.pct - a.pct);
     const s = list.reduce((a, x) => ({ cnt: a.cnt + x.cnt, kd: a.kd + x.khvKd, k26: a.k26 + x.khv26, tkd: a.tkd + x.ttKd, t26: a.t26 + x.tt26 }), { cnt: 0, kd: 0, k26: 0, tkd: 0, t26: 0 });
     thead.innerHTML = `<tr><th rowspan="2" class="center">TT</th><th rowspan="2">Tên cơ quan, đơn vị</th><th rowspan="2" class="center">Số DA</th><th rowspan="2" class="num">Tổng KH ${yr}</th><th colspan="2" class="center">Trong đó</th><th rowspan="2" class="num">Tổng TT</th><th colspan="2" class="center bg-teal-soft">Trong đó</th><th rowspan="2" class="num">Tỷ lệ</th></tr><tr><th class="num">KHV KD</th><th class="num">KHV ${yr}</th><th class="num bg-teal-soft">TT KD</th><th class="num bg-teal-soft">TT ${yr}</th></tr>`;
     tbody.innerHTML =
@@ -1388,11 +1391,12 @@ function exportAll4SheetsWorkbook() {
   const yr = state.activeYear, dStr = document.getElementById('hop-report-date').value || state.reportDate;
   const uLbl = UNIT_LABELS[state.outputUnit];
   const ctmtMap = getCtmtqgMap();
+  const hideZeroKhv = Boolean(document.getElementById('hop-hide-zero')?.checked);
   const f = (v) => Number(toDisplay(v).toFixed(state.outputUnit >= 1000000000 ? 4 : 2));
   const r2 = (t, k) => (k ? Number((t / k).toFixed(4)) : 0);
 
   // ---- Sheet 1: KHVKD (8 cols: 0..7) ----
-  const kdGroups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (Math.abs(p.khv25) > 1e-9 || Math.abs(p.tt25) > 1e-9));
+  const kdGroups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (hideZeroKhv ? Math.abs(p.khv25) > 1e-9 : (Math.abs(p.khv25) > 1e-9 || Math.abs(p.tt25) > 1e-9)));
   const kdTot = kdGroups.flatMap((g) => g[1]).reduce((a, p) => ({ k: a.k + p.khv25, t: a.t + p.tt25 }), { k: 0, t: 0 });
   const aoaKD = [
     ['KHO BẠC NHÀ NƯỚC'],
@@ -1413,7 +1417,7 @@ function exportAll4SheetsWorkbook() {
   });
 
   // ---- Sheet 2: KHV{yr} (14 cols: 0..13) ----
-  const curGroups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (Math.abs(p.khv26) > 1e-9 || Math.abs(pTt26Adj(p)) > 1e-9));
+  const curGroups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (hideZeroKhv ? Math.abs(p.khv26) > 1e-9 : (Math.abs(p.khv26) > 1e-9 || Math.abs(pTt26Adj(p)) > 1e-9)));
   const curTot = curGroups.flatMap((g) => g[1]).reduce((a, p) => {
     const t26 = pTt26Adj(p), tk = p.tt26_khac + Number(state.manualAdj[projKey(p)] || 0);
     return { k: a.k + p.khv26, kd: a.kd + p.khv26_dat, kk: a.kk + p.khv26_khac, t: a.t + t26, td: a.td + p.tt26_dat, tk: a.tk + tk };
@@ -1444,7 +1448,7 @@ function exportAll4SheetsWorkbook() {
   });
 
   // ---- Sheet 3: in (11 cols: 0..10) ----
-  const inGroups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap));
+  const inGroups = buildGroupsOrdered((p) => matchHopSourceMode(p, ctmtMap) && (!hideZeroKhv || Math.abs(p.khv25 + p.khv26) > 1e-9));
   const inTot = inGroups.flatMap((g) => g[1]).reduce((a, p) => ({ kd: a.kd + p.khv25, k26: a.k26 + p.khv26, tkd: a.tkd + p.tt25, t26: a.t26 + pTt26Adj(p) }), { kd: 0, k26: 0, tkd: 0, t26: 0 });
   const aoaIn = [
     ['KHO BẠC NHÀ NƯỚC'],
@@ -1469,7 +1473,9 @@ function exportAll4SheetsWorkbook() {
   });
 
   // ---- Sheet 4: in th (10 cols: 0..9) ----
-  const invTotals = getInvestorTotals(true, (p) => matchHopSourceMode(p, ctmtMap)).sort((a, b) => b.pct - a.pct);
+  const invTotals = getInvestorTotals(true, (p) => matchHopSourceMode(p, ctmtMap) && (!hideZeroKhv || Math.abs(p.khv25 + p.khv26) > 1e-9))
+    .filter((x) => !hideZeroKhv || Math.abs(x.totKhv) > 1e-9)
+    .sort((a, b) => b.pct - a.pct);
   const s = invTotals.reduce((a, x) => ({ cnt: a.cnt + x.cnt, kd: a.kd + x.khvKd, k26: a.k26 + x.khv26, tkd: a.tkd + x.ttKd, t26: a.t26 + x.tt26 }), { cnt: 0, kd: 0, k26: 0, tkd: 0, t26: 0 });
   const aoaInTh = [
     ['KHO BẠC NHÀ NƯỚC'],
@@ -2420,108 +2426,131 @@ function renderAudit() {
     })
   );
 
-  const q = normKey(document.getElementById('rec-manual-search').value);
-  const missing = getScopedProjects().filter((p) => !(p.code && vc.has(p.code)) && (p.khv25 + p.khv26 > 0 || p.tt25 + p.tt26 > 0));
-  document.getElementById('rec-manual-count').textContent = missing.length;
-  document.getElementById('rec-manual-tbody').innerHTML = missing
-    .filter((p) => !q || normKey(`${p.name} ${p.code} ${p.investor}`).includes(q))
-    .map((p) => {
-      const k = projKey(p), m = getProjectMetrics(p, 'ALL', 'ALL');
-      return `<tr><td style="font-weight:600;">${escapeHtml(p.name)}</td><td class="mono text-muted">${escapeHtml(p.code || 'Thiếu mã')}</td><td class="num">${fmtNum(m.khv)}</td><td class="num text-teal" style="font-weight:600;">${fmtNum(p.tt26 + p.tt25)}</td><td class="num"><input type="number" step="any" value="${toDisplay(state.manualAdj[k] || 0)}" data-mkey="${escapeHtml(k)}" class="manual-adj-input inp inp-sm" style="width:110px;text-align:right;" /></td><td><input type="text" value="${escapeHtml(state.manualNote[k] || '')}" placeholder="Ghi chú..." data-mkey="${escapeHtml(k)}" class="manual-note-input inp inp-sm" style="width:190px;" /></td></tr>`;
-    }).join('') || `<tr><td colspan="6" class="center text-muted" style="padding:16px;">Không có dự án thiếu nguồn.</td></tr>`;
+  const q = normKey(document.getElementById('rec-manual-search')?.value || '');
+  const fMode = document.getElementById('rec-manual-filter')?.value || 'ALL';
+  const canEditManual = (state.user?.isAdmin || canUpload('dtkb') || canUpload('khv')) && !OFFLINE;
+  document.getElementById('btn-manual-save')?.classList.toggle('hidden', !canEditManual);
+  document.getElementById('btn-manual-preview')?.classList.toggle('hidden', !canEditManual);
 
-  document.querySelectorAll('.manual-adj-input').forEach((inp) =>
-    inp.addEventListener('change', (e) => {
-      state.manualAdj[e.target.dataset.mkey] = (Number(e.target.value) || 0) * (state.outputUnit / state.baseUnitFactor);
-      persistWorkspace(); showToast('Đã lưu số điều chỉnh thủ công.');
+  const allManualList = [...getScopedProjects()]
+    .filter((p) => {
+      if (fMode === 'MANUAL') return Boolean(p.manualDisb);
+      if (fMode === 'NO_VOUCHER') return !(p.code && vc.has(p.code)) && (p.khv25 + p.khv26 > 0 || p.tt25 + p.tt26 > 0);
+      return true;
     })
-  );
-  document.querySelectorAll('.manual-note-input').forEach((inp) =>
-    inp.addEventListener('change', (e) => { state.manualNote[e.target.dataset.mkey] = e.target.value; persistWorkspace(); })
-  );
+    .filter((p) => !q || normKey(`${p.name} ${p.code} ${p.investor} ${p.manualDisbNote || ''}`).includes(q))
+    .sort((a, b) => {
+      const am = a.manualDisb ? 0 : 1;
+      const bm = b.manualDisb ? 0 : 1;
+      if (am !== bm) return am - bm;
+      return compareProjectCodeAsc(a, b);
+    });
+
+  const manualProtCount = getScopedProjects().filter((p) => Boolean(p.manualDisb)).length;
+  document.getElementById('rec-manual-count').textContent = manualProtCount;
+  const factorToBase = state.outputUnit / state.baseUnitFactor;
+  document.getElementById('rec-manual-tbody').innerHTML = allManualList.slice(0, 150).map((p) => {
+    const k = projKey(p), m = getProjectMetrics(p, 'ALL', 'ALL');
+    const isProt = Boolean(p.manualDisb);
+    const hasVc = Boolean(p.code && vc.has(p.code));
+    const t25Disp = Number(toDisplay(p.tt25 || 0).toFixed(4));
+    const t26Disp = Number(toDisplay(p.tt26 || 0).toFixed(4));
+    const noteVal = p.manualDisbNote || p.note || '';
+    return `<tr class="${isProt ? 'bg-teal-soft' : ''}" data-mkey="${escapeHtml(k)}" data-munit="${escapeHtml(p.unit || 'nv1')}" data-mcode="${escapeHtml(p.code || '')}" data-mname="${escapeHtml(p.name || '')}" data-orig-prot="${isProt ? '1' : '0'}" data-orig-tt25="${Number(p.tt25 || 0)}" data-orig-tt26="${Number(p.tt26 || 0)}" data-orig-note="${escapeHtml(noteVal)}">
+      <td class="center"><input type="checkbox" class="manual-prot-chk" ${isProt ? 'checked' : ''} ${canEditManual ? '' : 'disabled'} title="Bảo vệ số thủ công khỏi bị ghi đè khi nạp ĐTKB" /></td>
+      <td class="mono" style="font-weight:700;">${escapeHtml(p.code || 'Thiếu mã')}</td>
+      <td>
+        <div style="font-weight:600;">${escapeHtml(p.name)} ${isProt ? '<span class="pill pill-teal">Nhập thủ công</span>' : ''}${!hasVc ? ' <span class="pill pill-amber">Chưa có ĐTKB</span>' : ''}</div>
+        <div class="text-muted" style="font-size:10.5px;">${escapeHtml(shortInvName(p.investor))}</div>
+      </td>
+      <td class="center mono">${escapeHtml(TREASURY_UNIT_NAMES[p.unit || 'nv1'] || p.unit || 'NV 1')}</td>
+      <td class="num tabular-nums">${fmtNum(m.khv)}</td>
+      <td class="num"><input type="number" step="any" class="inp inp-sm manual-tt25-inp" value="${t25Disp}" data-factor="${factorToBase}" ${canEditManual ? '' : 'disabled'} style="width:112px;text-align:right;" /></td>
+      <td class="num"><input type="number" step="any" class="inp inp-sm manual-tt26-inp" value="${t26Disp}" data-factor="${factorToBase}" ${canEditManual ? '' : 'disabled'} style="width:112px;text-align:right;" /></td>
+      <td><input type="text" class="inp inp-sm manual-note-sys-inp" value="${escapeHtml(noteVal)}" placeholder="Lý do nhập thủ công..." ${canEditManual ? '' : 'disabled'} style="width:100%;" /></td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="8" class="center text-muted" style="padding:16px;">Không tìm thấy dự án phù hợp.</td></tr>`;
 }
 
-function renderInvestorsManager() {
-  const tbody = document.getElementById('inv-cat-tbody');
-  const dupBody = document.getElementById('inv-dup-body');
-  const dupBadge = document.getElementById('inv-dup-badge');
-  const cntEl = document.getElementById('inv-cat-count');
-  if (!tbody) return;
-  const canEdit = (canUpload('khv') || state.user?.isAdmin) && !OFFLINE;
-  const q = normKey(document.getElementById('inv-cat-search')?.value || '');
+function collectManualDisbChanges() {
+  const updates = [];
+  const tbody = document.getElementById('rec-manual-tbody');
+  if (!tbody) return updates;
+  tbody.querySelectorAll('tr[data-mkey]').forEach((tr) => {
+    const protEl = tr.querySelector('.manual-prot-chk');
+    const t25El = tr.querySelector('.manual-tt25-inp');
+    const t26El = tr.querySelector('.manual-tt26-inp');
+    const noteEl = tr.querySelector('.manual-note-sys-inp');
+    if (!protEl || !t25El || !t26El) return;
+    const factor = Number(t25El.dataset.factor || 1);
+    const origProt = tr.dataset.origProt === '1';
+    const orig25 = Number(tr.dataset.origTt25 || 0);
+    const orig26 = Number(tr.dataset.origTt26 || 0);
+    const origNote = tr.dataset.origNote || '';
 
-  const statsMap = new Map();
-  const ensureInv = (name) => {
-    const clean = String(name || '').trim();
-    if (!clean || isFakeUnitInvestorClient(clean)) return null;
-    if (!statsMap.has(clean)) statsMap.set(clean, { name: clean, cnt: 0, khv: 0 });
-    return statsMap.get(clean);
-  };
-  (state.projects || []).forEach((p) => {
-    const slot = ensureInv(p.investor);
-    if (slot) { slot.cnt++; slot.khv += (Number(p.khv25) || 0) + (Number(p.khv26) || 0); }
-  });
-  (state.investorCatalog || []).forEach((c) => ensureInv(c));
-  (state.investorsOrder || []).forEach((c) => ensureInv(c));
+    const nextProt = Boolean(protEl.checked);
+    const next25 = Number(((Number(t25El.value) || 0) * factor).toFixed(6));
+    const next26 = Number(((Number(t26El.value) || 0) * factor).toFixed(6));
+    const nextNote = (noteEl?.value || '').trim();
 
-  const allInvs = Array.from(statsMap.values()).sort((a, b) => b.khv - a.khv || a.name.localeCompare(b.name, 'vi'));
-  if (cntEl) cntEl.textContent = String(allInvs.length);
-
-  // Detect near-duplicate investor pairs (exact normKey or Jaccard >= 0.65)
-  const dupPairs = [];
-  for (let i = 0; i < allInvs.length; i++) {
-    for (let j = i + 1; j < allInvs.length; j++) {
-      const a = allInvs[i], b = allInvs[j];
-      const na = normKey(a.name), nb = normKey(b.name);
-      const score = na === nb ? 1 : jaccard(a.name, b.name);
-      if (score >= 0.65) {
-        dupPairs.push({ a, b, pct: Math.round(score * 100) });
-      }
-    }
-  }
-  if (dupBadge) dupBadge.textContent = `${dupPairs.length} gợi ý`;
-  if (dupBody) {
-    if (!dupPairs.length) {
-      dupBody.innerHTML = `<div class="text-muted" style="font-size:12px;">✓ Không phát hiện cặp tên Chủ đầu tư nào trùng nhau hoặc gần giống nhau.</div>`;
-    } else {
-      dupBody.innerHTML = `<div class="table-wrap-sm"><table class="data-table"><thead><tr><th>Tên CĐT 1</th><th>Tên CĐT 2</th><th class="center">Độ giống</th><th style="min-width:220px;">Tên đích sau khi gộp</th><th class="center">Thao tác</th></tr></thead><tbody>
-        ${dupPairs.map((p, idx) => `<tr>
-          <td><strong>${escapeHtml(p.a.name)}</strong> <span class="text-muted">(${p.a.cnt} DA)</span></td>
-          <td><strong>${escapeHtml(p.b.name)}</strong> <span class="text-muted">(${p.b.cnt} DA)</span></td>
-          <td class="center"><span class="pill pill-amber">${p.pct}%</span></td>
-          <td><input type="text" class="inp inp-sm inv-merge-target" data-midx="${idx}" value="${escapeHtml(p.a.name.length <= p.b.name.length ? p.a.name : p.b.name)}" style="width:100%;" /></td>
-          <td class="center"><button type="button" class="btn btn-amber btn-sm inv-merge-btn" data-midx="${idx}" data-src1="${escapeHtml(p.a.name)}" data-src2="${escapeHtml(p.b.name)}" ${canEdit ? '' : 'disabled'}>Gộp ngay</button></td>
-        </tr>`).join('')}
-      </tbody></table></div>`;
-      dupBody.querySelectorAll('.inv-merge-btn').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const idx = btn.dataset.midx;
-          const targetInp = dupBody.querySelector(`.inv-merge-target[data-midx="${idx}"]`);
-          const targetName = (targetInp?.value || '').trim();
-          const sourceNames = [btn.dataset.src1, btn.dataset.src2].filter(Boolean);
-          if (!targetName) { showToast('Vui lòng nhập tên CĐT đích.', 'warn'); return; }
-          btn.disabled = true;
-          try {
-            const r = await apiFetch('/api/admin/investors/merge', {
-              method: 'POST', headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ fiscalYear: state.activeYear, sourceNames, targetName }),
-            });
-            await loadDatasetForYear(state.activeYear);
-            showToast(`Đã gộp CĐT → "${targetName}" (${r.renamedProj} DA, ${r.renamedLedger} dòng KHV)!`);
-          } catch (err) { showToast(err.message, 'error'); } finally { btn.disabled = false; }
-        });
+    if (nextProt !== origProt || Math.abs(next25 - orig25) > 1e-4 || Math.abs(next26 - orig26) > 1e-4 || nextNote !== origNote) {
+      updates.push({
+        unit: tr.dataset.munit || 'nv1',
+        code: tr.dataset.mcode || '',
+        name: tr.dataset.mname || '',
+        manualDisb: nextProt,
+        tt25: next25,
+        tt26: next26,
+        origTt25: orig25,
+        origTt26: orig26,
+        manualDisbNote: nextNote,
       });
     }
-  }
+  });
+  return updates;
+}
 
-  const shown = allInvs.filter((x) => !q || normKey(`${x.name} ${shortInvName(x.name)}`).includes(q));
-  tbody.innerHTML = shown.map((x, idx) => `<tr>
-    <td class="center text-muted tabular-nums">${idx + 1}</td>
-    <td style="font-weight:600;">${escapeHtml(x.name)}</td>
-    <td><input type="text" class="inp inp-sm inv-short-inp" data-fullname="${escapeHtml(x.name)}" value="${escapeHtml(state.investorShortNames?.[x.name] || '')}" placeholder="${escapeHtml(shortInvName(x.name))}" ${canEdit ? '' : 'disabled'} style="width:100%;" /></td>
-    <td class="center tabular-nums">${x.cnt}</td>
-    <td class="num tabular-nums">${fmtNum(x.khv)}</td>
-  </tr>`).join('') || `<tr><td colspan="5" class="center text-muted" style="padding:16px;">Không có Chủ đầu tư nào khớp tìm kiếm.</td></tr>`;
+function renderManualDisbPreview() {
+  const panel = document.getElementById('manual-review-panel');
+  const body = document.getElementById('manual-review-body');
+  if (!panel || !body) return;
+  const updates = collectManualDisbChanges();
+  body.innerHTML = updates.length
+    ? `<div class="table-wrap-sm" style="max-height:200px;"><table class="data-table"><thead><tr><th>Mã DA</th><th>Tên dự án</th><th class="center">Bảo vệ</th><th class="num">TT KD (Cũ → Mới)</th><th class="num">TT Năm nay (Cũ → Mới)</th><th>Ghi chú</th></tr></thead><tbody>
+        ${updates.map((u) => `<tr>
+          <td class="mono" style="font-weight:700;">${escapeHtml(u.code || '—')}</td>
+          <td>${escapeHtml(u.name)}</td>
+          <td class="center">${u.manualDisb ? '<span class="pill pill-teal">Có</span>' : '<span class="pill pill-slate">Không</span>'}</td>
+          <td class="num tabular-nums">${fmtNum(u.origTt25)} → <strong>${fmtNum(u.tt25)}</strong></td>
+          <td class="num tabular-nums">${fmtNum(u.origTt26)} → <strong class="text-teal">${fmtNum(u.tt26)}</strong></td>
+          <td class="text-muted">${escapeHtml(u.manualDisbNote || '—')}</td>
+        </tr>`).join('')}
+      </tbody></table></div>`
+    : `<div class="text-muted" style="font-size:12px;">✓ Chưa có chỉnh sửa số giải ngân thủ công nào. Hãy sửa ô TT Kéo dài / TT Năm nay hoặc tích Bảo vệ rồi bấm lại.</div>`;
+  panel.classList.remove('hidden');
+}
+
+async function saveManualDisbChanges() {
+  const updates = collectManualDisbChanges();
+  if (!updates.length) { showToast('Chưa có chỉnh sửa nào để lưu.', 'warn'); return; }
+  const btn = document.getElementById('btn-manual-save');
+  const origTxt = btn?.textContent || '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Đang lưu & đồng bộ…'; }
+  try {
+    const r = await apiFetch('/api/projects/manual-disb', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fiscalYear: state.activeYear, updates }),
+    });
+    document.getElementById('manual-review-panel')?.classList.add('hidden');
+    await loadDatasetForYear(state.activeYear);
+    appendLog(`✅ ${r.summary}`);
+    showToast(r.summary || `Đã lưu số giải ngân thủ công cho ${updates.length} dự án!`);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = origTxt || '💾 Lưu & Đồng bộ'; }
+  }
 }
 
 // ================= TAB 5: COA 10 SEGMENTS + 2-STEP PREVIEW/PUBLISH =================
@@ -2796,7 +2825,9 @@ function renderKhvLedger() {
       <td class="center">${canEdit
         ? `<input type="text" class="khv-code-inp ${hasCode ? '' : 'missing'}" data-rid="${escapeHtml(r.id)}" value="${escapeHtml(r.code || '')}" placeholder="7 số..." />`
         : `<span class="mono">${escapeHtml(r.code || '—')}</span>`}</td>
-      <td style="max-width:220px;white-space:normal;line-height:1.25;color:#334155;">${escapeHtml(r.investor)}</td>
+      <td style="min-width:185px;max-width:240px;padding:2px 4px;">${canEdit
+        ? `<input type="text" list="khv-inv-datalist" class="inp inp-sm khv-inv-inp" data-rid="${escapeHtml(r.id)}" value="${escapeHtml(r.investor || '')}" placeholder="Nhập tên Chủ đầu tư..." style="width:100%;font-size:11.5px;padding:3px 6px;" />`
+        : `<span style="color:#334155;white-space:normal;line-height:1.25;">${escapeHtml(r.investor)}</span>`}</td>
       <td class="center mono" style="font-weight:800;color:#0f766e;">${escapeHtml(r.srcCode)}</td>
       <td class="center" style="padding:2px 4px;">${canEdit
         ? `<select class="sel inp-sm khv-unit-sel" data-rid="${escapeHtml(r.id)}" style="font-size:11px;padding:2px 4px;width:88px;">${unitOptsHtml(rowUnit)}</select>`
@@ -2816,6 +2847,33 @@ function renderKhvLedger() {
   updateKhvFooterDOM(filtered);
 
   // Bind inline edits (update DOM in place without full re-render so focus stays put!)
+  tbody.querySelectorAll('.khv-inv-inp').forEach((inp) => {
+    inp.addEventListener('change', (e) => {
+      const rid = e.target.dataset.rid;
+      const val = String(e.target.value || '').trim();
+      const activeLdg = getActiveKhvLedger();
+      const row = (activeLdg.rows || []).find((x) => x.id === rid);
+      if (!row) return;
+      if (val && isFakeUnitInvestorClient(val)) {
+        showToast('Không nhập tên Đơn vị giải ngân (PGD/NV) vào cột Chủ đầu tư.', 'error');
+        e.target.value = row.investor || '';
+        return;
+      }
+      const nextInv = val || 'Chưa xác định CĐT';
+      row.investor = nextInv;
+      if (row.code) {
+        (activeLdg.rows || []).forEach((sib) => {
+          if (sib.code === row.code && sib.id !== row.id) {
+            sib.investor = nextInv;
+            const sibInp = tbody.querySelector(`.khv-inv-inp[data-rid="${CSS.escape(sib.id)}"]`);
+            if (sibInp) sibInp.value = nextInv;
+          }
+        });
+      }
+      setKhvDirty(true);
+    });
+  });
+
   tbody.querySelectorAll('.khv-unit-sel').forEach((sel) => {
     sel.addEventListener('change', (e) => {
       const rid = e.target.dataset.rid;
@@ -3235,26 +3293,6 @@ async function submitCrossYearDecisions({ saveOnly = false } = {}) {
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = origTxt || (saveOnly ? '💾 Lưu quyết định' : '🔄 Đồng bộ báo cáo'); }
   }
-}
-
-function renderInvestorReviewPreview() {
-  const panel = document.getElementById('inv-review-panel');
-  const body = document.getElementById('inv-review-body');
-  if (!panel || !body) return;
-  const changes = [];
-  document.querySelectorAll('.inv-short-inp').forEach((inp) => {
-    const fn = inp.dataset.fullname;
-    if (!fn) return;
-    const prev = String(state.investorShortNames?.[fn] || '').trim();
-    const next = inp.value.trim();
-    if (prev !== next) changes.push({ fn, prev: prev || '(Mặc định)', next: next || '(Mặc định)' });
-  });
-  body.innerHTML = changes.length
-    ? `<div class="table-wrap-sm" style="max-height:200px;"><table class="data-table"><thead><tr><th>Chủ đầu tư</th><th>Tên rút gọn cũ</th><th>Tên rút gọn mới</th></tr></thead><tbody>
-        ${changes.map((c) => `<tr><td style="font-weight:600;">${escapeHtml(c.fn)}</td><td class="text-muted">${escapeHtml(c.prev)}</td><td class="text-teal" style="font-weight:600;">${escapeHtml(c.next)}</td></tr>`).join('')}
-      </tbody></table></div>`
-    : `<div class="text-muted" style="font-size:12px;">✓ Chưa có thay đổi tên rút gọn nào chưa lưu.</div>`;
-  panel.classList.remove('hidden');
 }
 
 async function runSyncReports(btnEl) {
@@ -4118,9 +4156,9 @@ function rerenderActive() {
       ['tools', 'proc-panel-tools'],
       ['khv-ledger', 'proc-panel-khv-ledger'],
       ['khv-audit', 'proc-panel-khv-audit'],
-      ['investors', 'proc-panel-investors'],
       ['coa', 'proc-panel-coa'],
     ];
+    if (state.procSub === 'investors') state.procSub = 'khv-ledger';
     panels.forEach(([sub, id]) => {
       document.getElementById(id)?.classList.toggle('hidden', state.procSub !== sub);
     });
@@ -4128,7 +4166,6 @@ function rerenderActive() {
     renderProcessStatusCard();
     if (state.procSub === 'khv-ledger') renderKhvLedger();
     if (state.procSub === 'khv-audit') renderAudit();
-    if (state.procSub === 'investors') renderInvestorsManager();
     if (state.procSub === 'coa') renderCOA();
   }
   if (state.activeTab === 'demo') renderDemoTab();
@@ -4345,6 +4382,7 @@ function bindEvents() {
   });
   document.getElementById('hop-source-mode').addEventListener('change', renderHop);
   document.getElementById('hop-report-date').addEventListener('input', renderHop);
+  document.getElementById('hop-hide-zero')?.addEventListener('change', renderHop);
 
   // Tab 3 Real-time Date & Filters
   document.getElementById('adv-ref-date').addEventListener('change', (e) => {
@@ -4536,7 +4574,11 @@ function bindEvents() {
     exportMultiSheetExcel(sheets, `BCVDT_So_sanh_${state.activeYear}.xlsx`);
     showToast(`Đã xuất bảng so sánh chính xác (Đồng) — ${sheets.length} sheet!`);
   });
-  document.getElementById('rec-manual-search').addEventListener('input', renderAudit);
+  document.getElementById('rec-manual-search')?.addEventListener('input', renderAudit);
+  document.getElementById('rec-manual-filter')?.addEventListener('change', renderAudit);
+  document.getElementById('btn-manual-preview')?.addEventListener('click', renderManualDisbPreview);
+  document.getElementById('btn-manual-review-close')?.addEventListener('click', () => document.getElementById('manual-review-panel')?.classList.add('hidden'));
+  document.getElementById('btn-manual-save')?.addEventListener('click', saveManualDisbChanges);
 
   // Tab 5 COA + 2-Step Preview & Publish
   document.getElementById('coa-preset-cap2').addEventListener('click', () => { state.coaFilters = Array(10).fill(''); state.coaFilters[2] = '2'; renderCOA(); });
@@ -4742,62 +4784,6 @@ function bindEvents() {
   document.getElementById('btn-cy-review-close')?.addEventListener('click', () => document.getElementById('cy-review-panel')?.classList.add('hidden'));
   document.getElementById('btn-cy-save-only')?.addEventListener('click', () => submitCrossYearDecisions({ saveOnly: true }));
   document.getElementById('btn-save-cross-year')?.addEventListener('click', () => submitCrossYearDecisions({ saveOnly: false }));
-
-  // Tab 6.4 Investor catalog & short names (Xem trước / Lưu / Đồng bộ)
-  document.getElementById('inv-cat-search')?.addEventListener('input', renderInvestorsManager);
-  document.getElementById('btn-inv-preview')?.addEventListener('click', renderInvestorReviewPreview);
-  document.getElementById('btn-inv-review-close')?.addEventListener('click', () => document.getElementById('inv-review-panel')?.classList.add('hidden'));
-  document.getElementById('btn-inv-sync')?.addEventListener('click', (e) => runSyncReports(e.currentTarget));
-  document.getElementById('btn-inv-add-new')?.addEventListener('click', async () => {
-    const fullName = (document.getElementById('inv-new-full')?.value || '').trim();
-    const shortName = (document.getElementById('inv-new-short')?.value || '').trim();
-    if (!fullName) { showToast('Vui lòng nhập Tên Chủ đầu tư đầy đủ.', 'warn'); return; }
-    if (isFakeUnitInvestorClient(fullName)) {
-      showToast('Không thể thêm Đơn vị giải ngân (PGD / NV) làm Chủ đầu tư.', 'error');
-      return;
-    }
-    const nextCat = Array.from(new Set([...(state.investorCatalog || []), fullName]));
-    const nextShort = { ...(state.investorShortNames || {}) };
-    if (shortName) nextShort[fullName] = shortName;
-    const btn = document.getElementById('btn-inv-add-new');
-    btn.disabled = true;
-    try {
-      const r = await apiFetch('/api/admin/investors', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fiscalYear: state.activeYear, investorCatalog: nextCat, investorShortNames: nextShort }),
-      });
-      state.investorCatalog = r.investorCatalog || nextCat;
-      state.investorShortNames = r.investorShortNames || nextShort;
-      document.getElementById('inv-new-full').value = '';
-      document.getElementById('inv-new-short').value = '';
-      renderInvestorsManager();
-      showToast(`Đã thêm Chủ đầu tư "${fullName}" vào danh mục!`);
-    } catch (err) { showToast(err.message, 'error'); } finally { btn.disabled = false; }
-  });
-  document.getElementById('btn-inv-save-catalog')?.addEventListener('click', async () => {
-    const nextShort = { ...(state.investorShortNames || {}) };
-    document.querySelectorAll('.inv-short-inp').forEach((inp) => {
-      const fn = inp.dataset.fullname;
-      if (!fn) return;
-      const val = inp.value.trim();
-      if (val) nextShort[fn] = val;
-      else delete nextShort[fn];
-    });
-    const btn = document.getElementById('btn-inv-save-catalog');
-    btn.disabled = true; btn.textContent = 'Đang lưu…';
-    try {
-      const r = await apiFetch('/api/admin/investors', {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fiscalYear: state.activeYear, investorCatalog: state.investorCatalog || [], investorShortNames: nextShort }),
-      });
-      state.investorShortNames = r.investorShortNames || nextShort;
-      document.getElementById('inv-review-panel')?.classList.add('hidden');
-      renderInvestorsManager();
-      showToast('Đã lưu danh mục & tên rút gọn Chủ đầu tư!');
-    } catch (err) { showToast(err.message, 'error'); } finally {
-      btn.disabled = false; btn.textContent = '💾 Lưu danh mục';
-    }
-  });
 
   // Admin Console
   document.getElementById('btn-admin-modal').addEventListener('click', async () => {
