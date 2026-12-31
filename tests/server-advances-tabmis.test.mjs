@@ -491,5 +491,31 @@ test('v2.11 diffVoucherLedger & aggregateGdnVouchers support GDN 9.5 (sources 53
   assert.equal(f53.find((x) => x.t === '54').a, 12000);
 });
 
+test('v2.14 syncDisbursementsFromVouchers honors explicit accept/skip/delete on same-year & cross-year DC/C205a (including non-NV1) without double-counting', () => {
+  const dcSame = { u: 'gd4', c: '7783705', n: 'DA GD4', y: '2026', a: -4000, s: ['1713', '9251', '2', '7783705', '', '', '', '0', '2271', '44'] };
+  const dcPrev = { u: 'gd4', c: '7783705', n: 'DA GD4', y: '2025', a: 39620.5, s: ['1713', '9251', '2', '7783705', '', '', '', '0', '2271', '43'] };
+  const c205Same = { u: 'gd4', c: '7783705', n: 'DA GD4', y: '2026', a: 50, s: ['1713', '9251', '2', '7783705', '', '', '', '0', '2271', '44'] };
+  const kDcSame = crossYearVoucherKey({ ...dcSame, kind: 'DC' });
+  const kDcPrev = crossYearVoucherKey({ ...dcPrev, kind: 'DC' });
+  const kC205Same = crossYearVoucherKey({ ...c205Same, kind: 'C205a' });
+
+  const baseProj = [{ unit: 'gd4', code: '7783705', name: 'DA GD4', investor: 'Ban Bắc', khv25: 581134, khv26: 10000, tt25: 0, tt26: 0, tt26_dat: 0, tt26_khac: 0, src: {} }];
+  const baseVouchers = {
+    c301_summary: [{ u: 'gd4', c: '7783705', n: 'DA GD4', y: '2026', a: 5000, s: ['8211', '9251', '2', '7783705', '', '', '', '0', '2271', '44'] }],
+    dc_rows: [dcSame, dcPrev],
+    c205a_rows: [c205Same],
+    cross_year_vouchers: [{ ...dcPrev, kind: 'DC', voucherYear: '2025', srcCode: '43' }],
+    cross_year_decisions: {
+      [kDcPrev]: { action: 'tt25', note: 'Chấp nhận vào KHVKD (không cộng trùng 2 lần)' },
+      [kDcSame]: { action: 'skip', note: 'Không tính DC âm 2026' },
+      [kC205Same]: { action: 'delete', note: 'Xóa hẳn C205a 2026' },
+    },
+  };
+  const r = syncDisbursementsFromVouchers(baseProj, baseVouchers, 2026, { mode: 'khv-sync' });
+  const p = r.projects.find((x) => x.code === '7783705');
+  assert.equal(p.tt26, 5000);
+  assert.equal(p.tt25, 39620.5);
+});
+
 
 

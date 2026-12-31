@@ -523,23 +523,70 @@ export function syncDisbursementsFromVouchers(projects = [], vouchers = {}, fisc
     }
     applyAmt(ensureEntry(u, v.c, v.n), Number(v.a) || 0, v.y, classifySourceCode(v.s?.[9]) || 'other');
   }
+  const cyDecisions = vouchers?.cross_year_decisions || {};
+  const processedDcC205aKeys = new Set();
+
+  const applyDirectDecision = (v, kind, targetAction) => {
+    const u = v.u || 'nv1';
+    const code = String(v.c || '').trim();
+    if (!code) return;
+    const rawAmt = Number(v.a) || 0;
+    const signedDelta = kind === 'C205a' ? (rawAmt > 0 ? -rawAmt : rawAmt) : rawAmt;
+    const bkt = classifySourceCode(v.srcCode || v.s?.[9]) || 'other';
+    const g = ensureEntry(u, code, v.n);
+    g.src[bkt] = Number(((g.src[bkt] || 0) + signedDelta).toFixed(6));
+    if (targetAction === 'tt26') {
+      g.tt26 = Number((g.tt26 + signedDelta).toFixed(6));
+      if (bkt === 'dat') g.tt26_dat = Number((g.tt26_dat + signedDelta).toFixed(6));
+      else g.tt26_khac = Number((g.tt26_khac + signedDelta).toFixed(6));
+    } else if (targetAction === 'tt25') {
+      g.tt25 = Number((g.tt25 + signedDelta).toFixed(6));
+    }
+  };
+
   if (applyDc !== false) {
     for (const v of vouchers?.dc_rows || []) {
-      if (!v?.c || !matchesCap(v.s?.[2]) || !matchesSource(v.s?.[9])) continue;
+      if (!v?.c) continue;
+      const key = crossYearVoucherKey({ ...v, kind: 'DC' });
+      const dec = cyDecisions[key];
+      if (dec?.action === 'skip' || dec?.action === 'delete') {
+        processedDcC205aKeys.add(key);
+        continue;
+      }
+      if (dec?.action === 'tt26' || dec?.action === 'tt25') {
+        applyDirectDecision(v, 'DC', dec.action);
+        processedDcC205aKeys.add(key);
+        continue;
+      }
+      if (!matchesCap(v.s?.[2]) || !matchesSource(v.s?.[9])) continue;
       const code = String(v.c).trim();
       const hk = sharedKhvMap.get(code);
       const isKdOnly = Boolean(hk && hk.khv26 <= 1e-6 && hk.khv25 > 1e-6);
       const hasKdPrevYr = Boolean(hk && hk.khv25 > 1e-6 && String(v.y) === prevYrStr);
       if (String(v.y) !== yrStr && !isKdOnly && !hasKdPrevYr) continue;
       applyAmt(ensureEntry(v.u, code, v.n), Number(v.a) || 0, v.y, classifySourceCode(v.s?.[9]) || 'other');
+      processedDcC205aKeys.add(key);
     }
   }
   for (const v of vouchers?.c205a_rows || []) {
-    // Keep C205a strictly same-year; cross-year C205a is isolated in cross_year_vouchers for period-end reconciliation vs Tabmis.
-    if (!v?.c || String(v.y) !== yrStr || !matchesCap(v.s?.[2]) || !matchesSource(v.s?.[9])) continue;
+    if (!v?.c) continue;
+    const key = crossYearVoucherKey({ ...v, kind: 'C205a' });
+    const dec = cyDecisions[key];
+    if (dec?.action === 'skip' || dec?.action === 'delete') {
+      processedDcC205aKeys.add(key);
+      continue;
+    }
+    if (dec?.action === 'tt26' || dec?.action === 'tt25') {
+      applyDirectDecision(v, 'C205a', dec.action);
+      processedDcC205aKeys.add(key);
+      continue;
+    }
+    // Keep default C205a strictly same-year; cross-year C205a requires explicit user approval.
+    if (String(v.y) !== yrStr || !matchesCap(v.s?.[2]) || !matchesSource(v.s?.[9])) continue;
     const rawAmt = Number(v.a) || 0;
     const signedDelta = rawAmt > 0 ? -rawAmt : rawAmt;
     applyAmt(ensureEntry(v.u, v.c, v.n), signedDelta, v.y, classifySourceCode(v.s?.[9]) || 'other');
+    processedDcC205aKeys.add(key);
   }
   for (const v of vouchers?.f53_summary || []) {
     if (!v?.c || !matchesCap(v.cap) || !matchesSource(v.t)) continue;
@@ -551,27 +598,14 @@ export function syncDisbursementsFromVouchers(projects = [], vouchers = {}, fisc
     applyAmt(ensureEntry(u, code, v.n), Number(v.a) || 0, y, classifySourceCode(srcNorm) || 'other');
   }
 
-  // Apply user-approved cross-year vouchers (DC / C205a) from vouchers.cross_year_decisions
-  const cyDecisions = vouchers?.cross_year_decisions || {};
+  // Fallback for standalone cross_year_vouchers entries not already present in dc_rows / c205a_rows (prevents double-counting)
   for (const v of vouchers?.cross_year_vouchers || []) {
     if (!v?.c) continue;
     const key = crossYearVoucherKey(v);
+    if (processedDcC205aKeys.has(key)) continue;
     const dec = cyDecisions[key];
     if (!dec || (dec.action !== 'tt26' && dec.action !== 'tt25')) continue;
-    const u = v.u || 'nv1';
-    const code = String(v.c).trim();
-    const rawAmt = Number(v.a) || 0;
-    const signedDelta = v.kind === 'C205a' ? (rawAmt > 0 ? -rawAmt : rawAmt) : rawAmt;
-    const bkt = classifySourceCode(v.srcCode) || 'other';
-    const g = ensureEntry(u, code, v.n);
-    g.src[bkt] = Number(((g.src[bkt] || 0) + signedDelta).toFixed(6));
-    if (dec.action === 'tt26') {
-      g.tt26 = Number((g.tt26 + signedDelta).toFixed(6));
-      if (bkt === 'dat') g.tt26_dat = Number((g.tt26_dat + signedDelta).toFixed(6));
-      else g.tt26_khac = Number((g.tt26_khac + signedDelta).toFixed(6));
-    } else {
-      g.tt25 = Number((g.tt25 + signedDelta).toFixed(6));
-    }
+    applyDirectDecision(v, v.kind || 'DC', dec.action);
   }
 
   const realInvestorByCode = new Map();
@@ -2898,18 +2932,39 @@ export function createAppServer() {
 
         const prevDecs = chunks.vouchers.cross_year_decisions || {};
         const nextDecs = { ...prevDecs };
+        const deleteKeys = new Set();
         let changed = 0;
         for (const [k, val] of Object.entries(rawDecisions)) {
           if (!val || typeof val !== 'object') continue;
-          const act = ['pending', 'tt26', 'tt25', 'skip'].includes(val.action) ? val.action : 'pending';
+          const act = ['pending', 'tt26', 'tt25', 'skip', 'delete'].includes(val.action) ? val.action : 'pending';
           const note = String(val.note || '').trim().slice(0, 300);
-          if (act === 'pending' && !note) delete nextDecs[k];
-          else nextDecs[k] = { action: act, note, updatedBy: user.email, updatedAt: new Date().toISOString() };
+          if (act === 'delete') {
+            deleteKeys.add(k);
+            nextDecs[k] = { action: 'delete', note, updatedBy: user.email, updatedAt: new Date().toISOString() };
+          } else if (act === 'pending' && !note) {
+            delete nextDecs[k];
+          } else {
+            nextDecs[k] = { action: act, note, updatedBy: user.email, updatedAt: new Date().toISOString() };
+          }
           changed++;
         }
 
         const saveOnly = Boolean(body.saveOnly);
-        const backupId = await createYearBackup(year, user.email, `Trước ${saveOnly ? 'lưu nháp' : 'chốt & đồng bộ'} ${changed} chứng từ khác năm KHV (DC/C205a)`);
+        const backupId = await createYearBackup(year, user.email, `Trước ${saveOnly ? 'lưu nháp' : 'chốt & đồng bộ'} ${changed} chứng từ DC/C205a${deleteKeys.size ? ` (xóa hẳn ${deleteKeys.size})` : ''}`);
+
+        let deletedCount = 0;
+        if (!saveOnly && deleteKeys.size > 0) {
+          const prevDcLen = (chunks.vouchers.dc_rows || []).length;
+          const prevC205Len = (chunks.vouchers.c205a_rows || []).length;
+          const prevCyLen = (chunks.vouchers.cross_year_vouchers || []).length;
+          chunks.vouchers.dc_rows = (chunks.vouchers.dc_rows || []).filter((v) => !deleteKeys.has(crossYearVoucherKey({ ...v, kind: 'DC' })));
+          chunks.vouchers.c205a_rows = (chunks.vouchers.c205a_rows || []).filter((v) => !deleteKeys.has(crossYearVoucherKey({ ...v, kind: 'C205a' })));
+          chunks.vouchers.cross_year_vouchers = (chunks.vouchers.cross_year_vouchers || []).filter((v) => !deleteKeys.has(crossYearVoucherKey(v)));
+          deletedCount = (prevDcLen - chunks.vouchers.dc_rows.length) + (prevC205Len - chunks.vouchers.c205a_rows.length);
+          if (!deletedCount) deletedCount = prevCyLen - chunks.vouchers.cross_year_vouchers.length;
+          for (const dk of deleteKeys) delete nextDecs[dk];
+        }
+
         chunks.vouchers.cross_year_decisions = nextDecs;
         let syncedCount = 0;
         if (saveOnly) {
@@ -2932,12 +2987,12 @@ export function createAppServer() {
         const cnt25 = Object.values(nextDecs).filter((d) => d.action === 'tt25').length;
         const cntSkip = Object.values(nextDecs).filter((d) => d.action === 'skip').length;
         await logAudit({
-          action: saveOnly ? 'SAVE_DRAFT_CROSS_YEAR_VOUCHERS' : 'RESOLVE_CROSS_YEAR_VOUCHERS',
+          action: saveOnly ? 'SAVE_DRAFT_DC_C205A_VOUCHERS' : 'RESOLVE_DC_C205A_VOUCHERS',
           actorEmail: user.email, actorRole: user.role, fiscalYear: year,
           target: `fiscalDatasets/${year}_vouchers`,
-          summary: `${saveOnly ? 'Lưu nháp' : 'Chốt & đồng bộ'} chứng từ khác năm: ${cnt26} vào năm nay, ${cnt25} vào KHV kéo dài, ${cntSkip} bỏ qua${saveOnly ? '' : ` (đồng bộ ${syncedCount} DA)`}, backup: ${backupId || 'none'}`,
+          summary: `${saveOnly ? 'Lưu nháp' : 'Chốt & đồng bộ'} chứng từ DC/C205a: ${cnt26} vào năm nay, ${cnt25} vào KHV kéo dài, ${cntSkip} bỏ qua, ${deletedCount} đã xóa hẳn${saveOnly ? '' : ` (đồng bộ ${syncedCount} DA)`}, backup: ${backupId || 'none'}`,
         });
-        return sendJson(req, res, 200, { ok: true, saveOnly, backupId, decisions: nextDecs, appliedCount: changed, syncedCount });
+        return sendJson(req, res, 200, { ok: true, saveOnly, backupId, decisions: nextDecs, appliedCount: changed, deletedCount, syncedCount });
       }
 
       if (m === 'PUT' && p === '/api/projects/manual-disb') {

@@ -1139,27 +1139,61 @@
           <div id="rec-cross-card" class="card-flush card-indigo">
             <div class="card-head" style="background:#eef2ff;color:#312e81;">
               <div>
-                <strong>Chứng từ khác năm KHV cần chốt logic (DC điều chỉnh / C205a nộp trả)</strong>
-                <div class="text-muted" style="font-size:11px;color:#3730a3;">Chọn đầu mục đơn vị bên dưới để lọc từng đơn vị. Với mỗi chứng từ, chọn <strong>Ghi nhận vào Năm nay</strong> / <strong>Ghi nhận vào KHV kéo dài</strong> hoặc <strong>Bỏ qua (sai sót)</strong> rồi bấm Lưu.</div>
+                <strong>Quản lý &amp; Duyệt chứng từ DC (Điều chỉnh) / C205a (Nộp trả) — Toàn hệ thống</strong>
+                <div class="text-muted" style="font-size:11px;color:#3730a3;">Hiển thị <strong>toàn bộ</strong> chứng từ <strong>DC</strong> &amp; <strong>C205a</strong> (cả cùng năm và khác năm, tách rõ <strong>NV 1</strong> và các <strong>PGD</strong>). Chọn <strong>Chấp nhận</strong> (Năm nay / KHV kéo dài), <strong>Không tính</strong>, hoặc <strong>🗑 Xóa hẳn khỏi hệ thống</strong> rồi bấm <strong>🔄 Đồng bộ báo cáo</strong> (tự động sao lưu trước khi xóa).</div>
               </div>
               <div class="row-wrap" style="gap:6px;">
-                <span id="rec-cross-badge" class="pill pill-indigo">0 nhóm</span>
+                <span id="rec-cross-badge" class="pill pill-indigo">0 chứng từ</span>
                 <button id="btn-cy-preview" class="btn btn-light btn-sm" type="button">👁 Xem trước</button>
-                <button id="btn-cy-save-only" class="btn btn-indigo btn-sm" type="button">💾 Lưu quyết định</button>
-                <button id="btn-save-cross-year" class="btn btn-teal btn-sm" type="button">🔄 Đồng bộ báo cáo</button>
+                <button id="btn-cy-save-only" class="btn btn-indigo btn-sm" type="button">💾 Lưu nháp</button>
+                <button id="btn-save-cross-year" class="btn btn-teal btn-sm" type="button">🔄 Đồng bộ &amp; Xóa đã chọn</button>
               </div>
             </div>
             <div id="cy-review-panel" class="hidden" style="padding:10px 14px;background:#f0fdfa;border-bottom:1px solid #99f6e4;">
               <div class="row-between" style="margin-bottom:6px;">
-                <strong style="color:#0f766e;">👁 Xem trước tác động các quyết định chứng từ khác năm</strong>
+                <strong style="color:#0f766e;">👁 Xem trước tác động xử lý chứng từ DC / C205a</strong>
                 <button id="btn-cy-review-close" class="btn btn-light btn-sm" type="button">Đóng</button>
               </div>
               <div id="cy-review-body"></div>
             </div>
             <div id="rec-cross-unit-pills" class="row-wrap" style="padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;gap:6px;"></div>
-            <div class="table-wrap-sm" style="max-height:420px;">
+            <div class="row-between" style="padding:8px 14px;background:#fff;border-bottom:1px solid #e2e8f0;gap:8px;flex-wrap:wrap;">
+              <div class="row-wrap" style="gap:6px;">
+                <select id="rec-cross-kind-filter" class="sel inp-sm" style="width:auto;">
+                  <option value="ALL">Tất cả (DC + C205a)</option>
+                  <option value="DC">Chỉ DC (Điều chỉnh)</option>
+                  <option value="C205a">Chỉ C205a (Nộp trả)</option>
+                </select>
+                <select id="rec-cross-year-filter" class="sel inp-sm" style="width:auto;">
+                  <option value="ALL">Tất cả năm KHV</option>
+                  <option value="SAME">Chỉ cùng năm hiện tại</option>
+                  <option value="DIFF">Chỉ khác năm (≤ năm trước)</option>
+                </select>
+                <input id="rec-cross-search" type="search" class="inp inp-sm" placeholder="Tìm mã DA / tên dự án..." style="width:200px;" />
+              </div>
+              <div id="rec-cross-bulk-bar" class="row-wrap" style="gap:6px;">
+                <span class="text-muted" style="font-size:11px;">Áp dụng cho dòng tích chọn:</span>
+                <button id="btn-cy-bulk-26" class="btn btn-light btn-sm" type="button">✓ Năm nay</button>
+                <button id="btn-cy-bulk-25" class="btn btn-light btn-sm" type="button">✓ KHVKD</button>
+                <button id="btn-cy-bulk-skip" class="btn btn-light btn-sm" type="button">⏸ Không tính</button>
+                <button id="btn-cy-bulk-delete" class="btn btn-sm" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;" type="button">🗑 Đánh dấu Xóa hẳn</button>
+              </div>
+            </div>
+            <div class="table-wrap-sm" style="max-height:460px;">
               <table class="data-table">
-                <thead><tr><th class="center">Loại</th><th class="center">Đơn vị GN</th><th class="center">Năm gốc</th><th>Mã DA</th><th>Tên dự án</th><th class="center">Nguồn</th><th class="num">Số tiền</th><th style="min-width:170px;">Quyết định xử lý</th><th style="min-width:150px;">Ghi chú</th></tr></thead>
+                <thead><tr>
+                  <th class="center" style="width:34px;"><input id="rec-cross-chk-all" type="checkbox" title="Chọn tất cả đang hiển thị" /></th>
+                  <th class="center">Loại</th>
+                  <th class="center">Đơn vị GN</th>
+                  <th class="center">Năm KHV</th>
+                  <th>Mã DA</th>
+                  <th>Tên dự án</th>
+                  <th class="center">Nguồn</th>
+                  <th class="num">Số tiền</th>
+                  <th class="center">Hiệu lực</th>
+                  <th style="min-width:195px;">Lựa chọn xử lý</th>
+                  <th style="min-width:140px;">Ghi chú</th>
+                </tr></thead>
                 <tbody id="rec-cross-tbody"></tbody>
               </table>
             </div>

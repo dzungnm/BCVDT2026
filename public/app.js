@@ -2307,27 +2307,28 @@ function renderAudit() {
   document.getElementById('rec-zero-badge').textContent = `${zeroAlerts.length} mục`;
   document.getElementById('rec-zero-tbody').innerHTML = zeroAlerts.map((a) => `<tr class="${a.kind.includes('CÓ TT') ? 'row-warn' : ''}"><td><span class="pill ${a.kind.includes('CÓ TT') ? 'pill-rose' : 'pill-amber'}">${escapeHtml(a.kind)}</span></td><td class="center mono">${escapeHtml(TREASURY_UNIT_NAMES[a.unit] || a.unit)}</td><td style="font-weight:600;">${escapeHtml(a.name)}</td><td class="mono">${escapeHtml(a.code)}</td><td>${escapeHtml(shortInvName(a.investor))}</td><td class="num">${fmtNum(a.khv)}</td><td class="num text-rose" style="font-weight:700;">${fmtNum(a.tt)}</td><td class="text-muted">${escapeHtml(a.note)}</td></tr>`).join('') || `<tr><td colspan="8" class="center text-muted" style="padding:16px;">Không có cảnh báo KHV = 0.</td></tr>`;
 
-  // Cross-year vouchers (DC / C205a) grouped by Disbursement Unit with per-row action (Năm nay / Kéo dài / Bỏ qua)
-  const crossRows = (state.crossYearVouchers && state.crossYearVouchers.length)
-    ? state.crossYearVouchers
-    : [
-        ...(state.c205a || []).filter((v) => v.y && String(v.y) !== String(state.activeYear)).map((v) => ({
-          kind: 'C205a', u: v.u || 'nv1', voucherYear: String(v.y), c: v.c, n: v.n, srcCode: v.s?.[9] || '', a: v.a,
-        })),
-        ...(state.dcRows || []).filter((v) => v.y && String(v.y) !== String(state.activeYear)).map((v) => ({
-          kind: 'DC', u: v.u || 'nv1', voucherYear: String(v.y), c: v.c, n: v.n, srcCode: v.s?.[9] || '', a: v.a,
-        })),
-      ];
-  const baseScopedCross = state.activeUnit === 'ALL' ? crossRows : crossRows.filter((v) => (v.u || 'nv1') === state.activeUnit);
+  // Unified DC & C205a Management (ALL units, BOTH same-year and cross-year, with explicit Accept / Skip / Permanent Delete)
+  const allDcC205a = buildAllDcC205aRows();
+  const baseScopedCross = state.activeUnit === 'ALL' ? allDcC205a : allDcC205a.filter((v) => (v.u || 'nv1') === state.activeUnit);
   const countByU = {};
-  baseScopedCross.forEach((v) => { const u = v.u || 'nv1'; countByU[u] = (countByU[u] || 0) + 1; });
+  let nonNv1Count = 0;
+  baseScopedCross.forEach((v) => {
+    const u = v.u || 'nv1';
+    countByU[u] = (countByU[u] || 0) + 1;
+    if (u !== 'nv1') nonNv1Count++;
+  });
   const unitOrder = ['nv1', 'nv3', 'nv4', 'gd1', 'gd2', 'gd3', 'gd4', 'gd5', 'gd6', 'gd7', 'gd8'].filter((u) => countByU[u]);
-  if (state.crossYearUnitFilter !== 'ALL' && !countByU[state.crossYearUnitFilter]) state.crossYearUnitFilter = 'ALL';
+  if (state.crossYearUnitFilter !== 'ALL' && state.crossYearUnitFilter !== 'NON_NV1' && !countByU[state.crossYearUnitFilter]) {
+    state.crossYearUnitFilter = 'ALL';
+  }
 
   const pillsEl = document.getElementById('rec-cross-unit-pills');
   if (pillsEl) {
     pillsEl.innerHTML = [
       `<button type="button" class="subtab-btn ${state.crossYearUnitFilter === 'ALL' ? 'active' : ''}" data-cy-unit="ALL" style="padding:4px 10px;font-size:11.5px;border:1px solid #cbd5e1;">Tất cả (${baseScopedCross.length})</button>`,
+      ...(nonNv1Count > 0 && state.activeUnit === 'ALL'
+        ? [`<button type="button" class="subtab-btn ${state.crossYearUnitFilter === 'NON_NV1' ? 'active' : ''}" data-cy-unit="NON_NV1" style="padding:4px 10px;font-size:11.5px;border:1px solid #f59e0b;color:#b45309;">Ngoài NV 1 (${nonNv1Count})</button>`]
+        : []),
       ...unitOrder.map((u) => `<button type="button" class="subtab-btn ${state.crossYearUnitFilter === u ? 'active' : ''}" data-cy-unit="${escapeHtml(u)}" style="padding:4px 10px;font-size:11.5px;border:1px solid #cbd5e1;">${escapeHtml(TREASURY_UNIT_NAMES[u] || u)} (${countByU[u]})</button>`),
     ].join('');
     pillsEl.querySelectorAll('[data-cy-unit]').forEach((btn) => {
@@ -2335,10 +2336,23 @@ function renderAudit() {
     });
   }
 
-  const shownCross = (state.crossYearUnitFilter === 'ALL'
-    ? [...baseScopedCross]
-    : baseScopedCross.filter((v) => (v.u || 'nv1') === state.crossYearUnitFilter)
-  ).sort(compareProjectCodeAsc);
+  const kindF = document.getElementById('rec-cross-kind-filter')?.value || 'ALL';
+  const yearF = document.getElementById('rec-cross-year-filter')?.value || 'ALL';
+  const searchF = normKey(document.getElementById('rec-cross-search')?.value || '');
+  const yrStr = String(state.activeYear);
+
+  const shownCross = baseScopedCross.filter((v) => {
+    const u = v.u || 'nv1';
+    if (state.crossYearUnitFilter === 'NON_NV1' && u === 'nv1') return false;
+    if (state.crossYearUnitFilter !== 'ALL' && state.crossYearUnitFilter !== 'NON_NV1' && u !== state.crossYearUnitFilter) return false;
+    if (kindF !== 'ALL' && v.kind !== kindF) return false;
+    const isSameYr = String(v.voucherYear || '') === yrStr;
+    if (yearF === 'SAME' && !isSameYr) return false;
+    if (yearF === 'DIFF' && isSameYr) return false;
+    if (searchF && !`${normKey(v.c)} ${normKey(v.n)} ${normKey(v.srcCode)}`.includes(searchF)) return false;
+    return true;
+  }).sort(compareProjectCodeAsc);
+
   const crossBadge = document.getElementById('rec-cross-badge');
   const crossTbody = document.getElementById('rec-cross-tbody');
   const canResolveCy = (canUpload('dtkb') || state.user?.isAdmin) && !OFFLINE;
@@ -2348,31 +2362,59 @@ function renderAudit() {
   if (saveCyOnlyBtn) saveCyOnlyBtn.classList.toggle('hidden', !canResolveCy);
   const prevCyBtn = document.getElementById('btn-cy-preview');
   if (prevCyBtn) prevCyBtn.classList.toggle('hidden', !canResolveCy);
+  const bulkBar = document.getElementById('rec-cross-bulk-bar');
+  if (bulkBar) bulkBar.classList.toggle('hidden', !canResolveCy);
+  const chkAllEl = document.getElementById('rec-cross-chk-all');
+  if (chkAllEl) chkAllEl.checked = false;
+
+  const khvByCodeClient = new Map();
+  (state.projects || []).forEach((p) => {
+    const c = String(p.code || '').trim();
+    if (!c) return;
+    const cur = khvByCodeClient.get(c) || { khv26: 0, khv25: 0 };
+    cur.khv26 += Number(p.khv26) || 0;
+    cur.khv25 += Number(p.khv25) || 0;
+    khvByCodeClient.set(c, cur);
+  });
+
   if (crossBadge && crossTbody) {
-    crossBadge.textContent = `${shownCross.length} / ${baseScopedCross.length} nhóm`;
-    crossTbody.innerHTML = shownCross.slice(0, 150).map((v) => {
+    crossBadge.textContent = `${shownCross.length} / ${baseScopedCross.length} chứng từ`;
+    crossTbody.innerHTML = shownCross.slice(0, 260).map((v) => {
       const k = crossYearVoucherKeyClient(v);
       const dec = state.crossYearDecisions?.[k] || {};
       const act = dec.action || 'pending';
       const note = dec.note || '';
-      const rowCls = act === 'tt26' || act === 'tt25' ? 'bg-teal-soft' : (act === 'skip' ? 'row-zero-adv' : '');
+      const isSameYr = String(v.voucherYear || '') === yrStr;
+      const hk = khvByCodeClient.get(String(v.c || '').trim());
+      const defaultApplied = isSameYr || (v.kind === 'DC' && hk && ((hk.khv26 <= 1e-6 && hk.khv25 > 1e-6) || (hk.khv25 > 1e-6 && String(v.voucherYear) === String(state.activeYear - 1))));
+      let statusPill = '<span class="pill pill-slate">Chưa tính</span>';
+      if (act === 'delete') statusPill = '<span class="pill pill-rose">Chờ xóa hẳn</span>';
+      else if (act === 'skip') statusPill = '<span class="pill pill-amber">Không tính</span>';
+      else if (act === 'tt26') statusPill = '<span class="pill pill-emerald">Tính → Năm nay</span>';
+      else if (act === 'tt25') statusPill = '<span class="pill pill-teal">Tính → KHVKD</span>';
+      else if (defaultApplied) statusPill = `<span class="pill pill-sky">${isSameYr ? 'Mặc định: Năm nay' : 'Mặc định: KHVKD'}</span>`;
+      const rowCls = act === 'delete' ? 'row-warn' : (act === 'tt26' || act === 'tt25' ? 'bg-teal-soft' : (act === 'skip' ? 'row-zero-adv' : ''));
+      const signedDisp = v.kind === 'C205a' ? (Number(v.a || 0) > 0 ? -Number(v.a || 0) : Number(v.a || 0)) : Number(v.a || 0);
       return `<tr class="${rowCls}">
+        <td class="center"><input type="checkbox" class="cy-row-chk" data-cykey="${escapeHtml(k)}" ${canResolveCy ? '' : 'disabled'} /></td>
         <td class="center"><span class="pill ${v.kind === 'C205a' ? 'pill-amber' : 'pill-indigo'}">${escapeHtml(v.kind)}</span></td>
         <td class="center mono">${escapeHtml(TREASURY_UNIT_NAMES[v.u || 'nv1'] || v.u || 'NV 1')}</td>
         <td class="center tabular-nums" style="font-weight:700;">${escapeHtml(v.voucherYear || '—')}</td>
         <td class="mono">${escapeHtml(v.c || '—')}</td>
         <td style="font-weight:500;">${escapeHtml(v.n || '')}</td>
         <td class="center mono">${escapeHtml(v.srcCode || '—')}</td>
-        <td class="num" style="font-weight:700;">${fmtNum(v.a || 0)}</td>
+        <td class="num tabular-nums ${signedDisp < 0 ? 'text-rose' : 'text-teal'}" style="font-weight:700;">${fmtNum(signedDisp)}</td>
+        <td class="center">${statusPill}</td>
         <td><select class="sel inp-sm cy-action-sel" data-cykey="${escapeHtml(k)}" ${canResolveCy ? '' : 'disabled'}>
-          <option value="pending" ${act === 'pending' ? 'selected' : ''}>— Chờ duyệt —</option>
-          <option value="tt26" ${act === 'tt26' ? 'selected' : ''}>✓ Ghi nhận → Năm nay (${state.activeYear})</option>
-          <option value="tt25" ${act === 'tt25' ? 'selected' : ''}>✓ Ghi nhận → KHV kéo dài</option>
-          <option value="skip" ${act === 'skip' ? 'selected' : ''}>✕ Bỏ qua (sai sót)</option>
+          <option value="pending" ${act === 'pending' ? 'selected' : ''}>— Mặc định hệ thống —</option>
+          <option value="tt26" ${act === 'tt26' ? 'selected' : ''}>✅ Chấp nhận → Năm nay (${state.activeYear})</option>
+          <option value="tt25" ${act === 'tt25' ? 'selected' : ''}>✅ Chấp nhận → KHV kéo dài</option>
+          <option value="skip" ${act === 'skip' ? 'selected' : ''}>⏸ Không tính (tạm bỏ qua)</option>
+          <option value="delete" ${act === 'delete' ? 'selected' : ''}>🗑 XÓA HẲN khỏi hệ thống</option>
         </select></td>
         <td><input type="text" class="inp inp-sm cy-note-inp" data-cykey="${escapeHtml(k)}" value="${escapeHtml(note)}" placeholder="Ghi chú..." ${canResolveCy ? '' : 'disabled'} style="width:100%;" /></td>
       </tr>`;
-    }).join('') || `<tr><td colspan="9" class="center text-muted" style="padding:14px;">Không có chứng từ C205a / DC khác năm KHV ${state.activeYear}.</td></tr>`;
+    }).join('') || `<tr><td colspan="11" class="center text-muted" style="padding:14px;">Không có chứng từ DC / C205a nào khớp bộ lọc hiện tại.</td></tr>`;
   }
 
   const sugs = [];
@@ -3234,12 +3276,62 @@ function renderKhvReviewPreview() {
   panel.classList.remove('hidden');
 }
 
+function buildAllDcC205aRows() {
+  const seen = new Set();
+  const out = [];
+  const pushRow = (kind, raw) => {
+    const row = {
+      kind,
+      u: raw.u || 'nv1',
+      voucherYear: String(raw.voucherYear ?? raw.y ?? '').trim(),
+      c: String(raw.c || '').trim(),
+      n: raw.n || '',
+      srcCode: String(raw.srcCode ?? raw.s?.[9] ?? '').trim().replace(/^0+/, ''),
+      a: Number(raw.a || 0),
+    };
+    const k = crossYearVoucherKeyClient(row);
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push(row);
+  };
+  (state.dcRows || []).forEach((v) => pushRow('DC', v));
+  (state.c205a || []).forEach((v) => pushRow('C205a', v));
+  (state.crossYearVouchers || []).forEach((v) => pushRow(v.kind || 'DC', v));
+  return out;
+}
+
+function applyCyBulkAction(action) {
+  let count = 0;
+  document.querySelectorAll('.cy-row-chk:checked').forEach((chk) => {
+    const key = chk.dataset.cykey;
+    if (!key) return;
+    const sel = document.querySelector(`.cy-action-sel[data-cykey="${CSS.escape(key)}"]`);
+    if (sel && !sel.disabled) {
+      sel.value = action;
+      const tr = sel.closest('tr');
+      if (tr) {
+        tr.classList.remove('row-warn', 'bg-teal-soft', 'row-zero-adv');
+        if (action === 'delete') tr.classList.add('row-warn');
+        else if (action === 'tt26' || action === 'tt25') tr.classList.add('bg-teal-soft');
+        else if (action === 'skip') tr.classList.add('row-zero-adv');
+      }
+      count++;
+    }
+  });
+  if (!count) {
+    showToast('Vui lòng tích chọn ít nhất 1 dòng chứng từ trước khi áp dụng hàng loạt.', 'warn');
+    return;
+  }
+  const lblMap = { tt26: 'Chấp nhận → Năm nay', tt25: 'Chấp nhận → KHVKD', skip: 'Không tính', delete: 'XÓA HẲN' };
+  showToast(`Đã gán "${lblMap[action] || action}" cho ${count} chứng từ. Bấm "👁 Xem trước" hoặc "🔄 Đồng bộ & Xóa đã chọn" để thực hiện.`);
+}
+
 function collectCrossYearDecisionsFromDOM() {
   const decisions = {};
   document.querySelectorAll('.cy-action-sel').forEach((sel) => {
-    const key = sel.dataset.cyKey;
+    const key = sel.dataset.cykey;
     if (!key) return;
-    const noteEl = document.querySelector(`.cy-note-inp[data-cy-key="${CSS.escape(key)}"]`);
+    const noteEl = document.querySelector(`.cy-note-inp[data-cykey="${CSS.escape(key)}"]`);
     decisions[key] = { action: sel.value || 'pending', note: (noteEl?.value || '').trim() };
   });
   return decisions;
@@ -3250,25 +3342,29 @@ function renderCrossYearReviewPreview() {
   const body = document.getElementById('cy-review-body');
   if (!panel || !body) return;
   const decisions = collectCrossYearDecisionsFromDOM();
-  const byKey = new Map((state.crossYearVouchers || []).map((v) => [crossYearVoucherKeyClient(v), v]));
-  let c26 = 0, s26 = 0, c25 = 0, s25 = 0, cSkip = 0, sSkip = 0, cPend = 0;
-  const items = [];
+  const byKey = new Map(buildAllDcC205aRows().map((v) => [crossYearVoucherKeyClient(v), v]));
+  let c26 = 0, s26 = 0, c25 = 0, s25 = 0, cSkip = 0, sSkip = 0, cDel = 0, sDel = 0, cPend = 0;
   for (const [k, d] of Object.entries(decisions)) {
     const v = byKey.get(k);
-    const amt = Number(v?.a || 0);
-    if (d.action === 'tt26') { c26++; s26 += amt; items.push({ v, d }); }
-    else if (d.action === 'tt25') { c25++; s25 += amt; items.push({ v, d }); }
-    else if (d.action === 'skip') { cSkip++; sSkip += amt; items.push({ v, d }); }
+    const rawAmt = Number(v?.a || 0);
+    const amt = v?.kind === 'C205a' ? (rawAmt > 0 ? -rawAmt : rawAmt) : rawAmt;
+    if (d.action === 'tt26') { c26++; s26 += amt; }
+    else if (d.action === 'tt25') { c25++; s25 += amt; }
+    else if (d.action === 'skip') { cSkip++; sSkip += amt; }
+    else if (d.action === 'delete') { cDel++; sDel += amt; }
     else cPend++;
   }
   body.innerHTML = `
     <div class="preview-metric-grid" style="margin-bottom:8px;">
-      <div class="preview-metric"><div class="lbl">Ghi nhận → Năm nay (tt26)</div><div class="val text-teal tabular-nums">${c26} nhóm · ${fmtNum(s26)}</div></div>
-      <div class="preview-metric"><div class="lbl">Ghi nhận → KHV kéo dài (tt25)</div><div class="val text-indigo tabular-nums">${c25} nhóm · ${fmtNum(s25)}</div></div>
-      <div class="preview-metric"><div class="lbl">Bỏ qua (sai sót)</div><div class="val text-amber tabular-nums">${cSkip} nhóm · ${fmtNum(sSkip)}</div></div>
-      <div class="preview-metric"><div class="lbl">Chờ duyệt</div><div class="val tabular-nums">${cPend} nhóm</div></div>
+      <div class="preview-metric"><div class="lbl">Chấp nhận → Năm nay</div><div class="val text-teal tabular-nums">${c26} dòng · ${fmtNum(s26)}</div></div>
+      <div class="preview-metric"><div class="lbl">Chấp nhận → KHVKD</div><div class="val text-indigo tabular-nums">${c25} dòng · ${fmtNum(s25)}</div></div>
+      <div class="preview-metric"><div class="lbl">Không tính (bỏ qua)</div><div class="val text-amber tabular-nums">${cSkip} dòng · ${fmtNum(sSkip)}</div></div>
+      <div class="preview-metric"><div class="lbl text-rose">🗑 XÓA HẲN khỏi hệ thống</div><div class="val text-rose tabular-nums">${cDel} dòng · ${fmtNum(sDel)}</div></div>
     </div>
-    ${items.length ? `<div class="text-muted" style="font-size:11.5px;">Bấm <strong>💾 Lưu quyết định</strong> để lưu nháp danh sách đã chọn (chưa ảnh hưởng Tab 1–2), hoặc bấm <strong>🔄 Đồng bộ báo cáo</strong> để ghi nhận và cập nhật ngay sang Tab 1 &amp; Tab 2.</div>` : `<div class="text-muted" style="font-size:12px;">Chưa có chứng từ nào được chọn hành động (Năm nay / Kéo dài / Bỏ qua).</div>`}
+    <div class="text-muted" style="font-size:11.5px;">
+      ${cDel > 0 ? `<strong style="color:#b91c1c;">⚠ Lưu ý:</strong> ${cDel} chứng từ đánh dấu <strong>XÓA HẲN</strong> sẽ bị gỡ vĩnh viễn khỏi dữ liệu DC/C205a khi bấm <strong>🔄 Đồng bộ &amp; Xóa đã chọn</strong> (hệ thống tự động tạo bản sao lưu trước khi xóa). ` : ''}
+      Mặc định hệ thống: ${cPend} dòng đang hiển thị.
+    </div>
   `;
   panel.classList.remove('hidden');
 }
@@ -3276,8 +3372,13 @@ function renderCrossYearReviewPreview() {
 async function submitCrossYearDecisions({ saveOnly = false } = {}) {
   const decisions = collectCrossYearDecisionsFromDOM();
   if (!Object.keys(decisions).length) {
-    showToast('Không có chứng từ khác năm nào đang hiển thị để xử lý.', 'warn');
+    showToast('Không có chứng từ DC / C205a nào đang hiển thị để xử lý.', 'warn');
     return;
+  }
+  const delCount = Object.values(decisions).filter((d) => d.action === 'delete').length;
+  if (!saveOnly && delCount > 0) {
+    const ok = window.confirm(`Bạn sắp XÓA HẲN ${delCount} chứng từ DC / C205a khỏi hệ thống và tính lại toàn bộ báo cáo.\nHệ thống sẽ tự động sao lưu trước khi xóa.\n\nXác nhận tiếp tục?`);
+    if (!ok) return;
   }
   const btn = document.getElementById(saveOnly ? 'btn-cy-save-only' : 'btn-save-cross-year');
   const origTxt = btn?.textContent || '';
@@ -3291,12 +3392,12 @@ async function submitCrossYearDecisions({ saveOnly = false } = {}) {
     document.getElementById('cy-review-panel')?.classList.add('hidden');
     await loadDatasetForYear(state.activeYear);
     showToast(saveOnly
-      ? `Đã lưu nháp quyết định cho ${r.appliedCount || 0} chứng từ khác năm (chưa đồng bộ báo cáo).`
-      : `Đã đồng bộ quyết định chứng từ khác năm (${r.appliedCount || 0} bản ghi, cập nhật ${r.syncedCount || 0} DA)!`);
+      ? `Đã lưu nháp quyết định cho ${r.appliedCount || 0} chứng từ DC / C205a (chưa xóa/đồng bộ báo cáo).`
+      : `Đã đồng bộ DC / C205a (${r.appliedCount || 0} dòng, xóa hẳn ${r.deletedCount || 0} dòng, cập nhật ${r.syncedCount || 0} DA)!`);
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = origTxt || (saveOnly ? '💾 Lưu quyết định' : '🔄 Đồng bộ báo cáo'); }
+    if (btn) { btn.disabled = false; btn.textContent = origTxt || (saveOnly ? '💾 Lưu nháp' : '🔄 Đồng bộ & Xóa đã chọn'); }
   }
 }
 
@@ -4784,11 +4885,21 @@ function bindEvents() {
   document.getElementById('btn-khv-modal-cancel')?.addEventListener('click', () => document.getElementById('khv-entry-modal')?.classList.add('hidden'));
   document.getElementById('btn-khv-modal-submit')?.addEventListener('click', submitKhvModal);
 
-  // Tab 6.3 Cross-year DC/C205a resolver (Xem trước / Lưu / Đồng bộ)
+  // Tab 6.3 Unified DC & C205a resolver (Xem trước / Lưu nháp / Đồng bộ & Xóa hẳn)
   document.getElementById('btn-cy-preview')?.addEventListener('click', renderCrossYearReviewPreview);
   document.getElementById('btn-cy-review-close')?.addEventListener('click', () => document.getElementById('cy-review-panel')?.classList.add('hidden'));
   document.getElementById('btn-cy-save-only')?.addEventListener('click', () => submitCrossYearDecisions({ saveOnly: true }));
   document.getElementById('btn-save-cross-year')?.addEventListener('click', () => submitCrossYearDecisions({ saveOnly: false }));
+  document.getElementById('rec-cross-kind-filter')?.addEventListener('change', renderAudit);
+  document.getElementById('rec-cross-year-filter')?.addEventListener('change', renderAudit);
+  document.getElementById('rec-cross-search')?.addEventListener('input', renderAudit);
+  document.getElementById('rec-cross-chk-all')?.addEventListener('change', (e) => {
+    document.querySelectorAll('.cy-row-chk').forEach((c) => { if (!c.disabled) c.checked = e.target.checked; });
+  });
+  document.getElementById('btn-cy-bulk-26')?.addEventListener('click', () => applyCyBulkAction('tt26'));
+  document.getElementById('btn-cy-bulk-25')?.addEventListener('click', () => applyCyBulkAction('tt25'));
+  document.getElementById('btn-cy-bulk-skip')?.addEventListener('click', () => applyCyBulkAction('skip'));
+  document.getElementById('btn-cy-bulk-delete')?.addEventListener('click', () => applyCyBulkAction('delete'));
 
   // Admin Console
   document.getElementById('btn-admin-modal').addEventListener('click', async () => {
