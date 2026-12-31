@@ -16,6 +16,7 @@ import {
   isFakeUnitInvestor,
   consolidateProjectsByDisbursementUnit,
   applyKhvKdLedgerToProjects,
+  compareProjectCodeAsc,
 } from '../server.js';
 
 const NV1_PATH = '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/4d1cdd28-57a2-48bc-a02b-97d1e359f2a4/scratch/nv1.xlsx';
@@ -413,4 +414,17 @@ test('v2.9 syncDisbursementsFromVouchers applies approved cross_year_decisions (
   const p2 = r2.projects.find((p) => p.code === '8169700');
   assert.equal(p2.tt25, 0); // 571.13 - 571.13 = 0
 });
+
+test('v2.10 compareProjectCodeAsc sorts coded projects ascending numerically and places uncoded projects at the end', () => {
+  const arr = [
+    { code: '', name: 'Dự án B chưa mã' },
+    { code: '8194062', name: 'DA 819' },
+    { code: '7004692', name: 'DA 700' },
+    { code: '', name: 'Dự án A chưa mã' },
+    { code: '8057549', name: 'DA 805' },
+  ];
+  const sorted = [...arr].sort(compareProjectCodeAsc);
+  assert.deepEqual(sorted.map((x) => x.code || x.name), ['7004692', '8057549', '8194062', 'Dự án A chưa mã', 'Dự án B chưa mã']);
+});
+
 

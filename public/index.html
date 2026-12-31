@@ -393,7 +393,7 @@
         <div class="card row-between">
           <div class="subtab-group">
             <button data-rep-sub="summary" class="subtab-btn active" type="button">Tổng hợp &amp; CĐT</button>
-            <button data-rep-sub="hop" class="subtab-btn" type="button">Mẫu Báo Cáo Họp (4 sheet)</button>
+            <button data-rep-sub="hop" class="subtab-btn" type="button">Mẫu báo cáo họp</button>
           </div>
           <button id="btn-export-hop-main" class="btn btn-teal" type="button">⬇ Xuất Excel Họp (4 sheet)</button>
         </div>
@@ -401,12 +401,17 @@
         <div id="rep-panel-summary" class="section-stack">
           <div class="card row-between">
             <div class="subtab-group">
-              <button id="sum-view-inv" class="subtab-btn active" type="button">Theo Chủ đầu tư (in th)</button>
-              <button id="sum-view-proj" class="subtab-btn" type="button">Chi tiết dự án (in)</button>
+              <button id="sum-view-inv" class="subtab-btn active" type="button">Theo Chủ đầu tư</button>
+              <button id="sum-view-proj" class="subtab-btn" type="button">Chi tiết dự án</button>
             </div>
             <div class="row-wrap">
-              <input id="sum-search" type="text" placeholder="Tìm tên dự án, mã dự án, CĐT..." class="inp inp-sm" style="width:230px;" />
+              <div id="sum-expand-controls" class="row-wrap" style="gap:4px;">
+                <button id="btn-sum-expand-all" class="btn btn-light btn-sm" type="button" title="Mở rộng toàn bộ dự án của các Chủ đầu tư">▼ Mở rộng DA</button>
+                <button id="btn-sum-collapse-all" class="btn btn-light btn-sm" type="button" title="Thu gọn chỉ hiển thị Chủ đầu tư">▶ Thu gọn CĐT</button>
+              </div>
+              <input id="sum-search" type="text" placeholder="Tìm tên dự án, mã dự án, CĐT..." class="inp inp-sm" style="width:220px;" />
               <select id="sum-sort" class="sel inp-sm">
+                <option value="code_asc">Mã dự án tăng dần</option>
                 <option value="pct_desc">Tỷ lệ cao → thấp</option>
                 <option value="khv_desc">Tổng KHV lớn → nhỏ</option>
                 <option value="rem_desc">Còn lại lớn → nhỏ</option>
@@ -430,10 +435,14 @@
             <div class="subtab-group">
               <button data-hop-view="kd" class="hop-tab-btn active" type="button">1. KHVKD</button>
               <button data-hop-view="cur" class="hop-tab-btn" id="hop-btn-cur" type="button">2. KHV năm</button>
-              <button data-hop-view="in" class="hop-tab-btn" type="button">3. in (Chi tiết DA)</button>
-              <button data-hop-view="inth" class="hop-tab-btn" type="button">4. in th (Theo CĐT)</button>
+              <button data-hop-view="in" class="hop-tab-btn" type="button">3. Chi tiết DA</button>
+              <button data-hop-view="inth" class="hop-tab-btn" type="button">4. Theo CĐT</button>
             </div>
             <div class="row-wrap">
+              <div id="hop-expand-controls" class="row-wrap" style="gap:4px;">
+                <button id="btn-hop-expand-all" class="btn btn-light btn-sm" type="button" title="Mở rộng toàn bộ dự án trong các Chủ đầu tư">▼ Mở rộng DA</button>
+                <button id="btn-hop-collapse-all" class="btn btn-light btn-sm" type="button" title="Thu gọn chỉ hiển thị dòng Chủ đầu tư">▶ Thu gọn CĐT</button>
+              </div>
               <label class="row-wrap" style="font-size:12px;">
                 <span class="text-muted">Nguồn:</span>
                 <select id="hop-source-mode" class="sel inp-sm">
@@ -831,7 +840,7 @@
             <button data-proc-sub="investors" class="subtab-btn" type="button">4. Danh mục Chủ đầu tư</button>
             <button data-proc-sub="coa" class="subtab-btn" type="button">5. Bộ lọc 10 phân đoạn (K → T)</button>
           </div>
-          <span class="text-muted" style="font-size:12px;">Luồng an toàn 2 bước: <strong>Xem trước</strong> → <strong>Ghi nhận (Publish)</strong></span>
+          <span class="text-muted" style="font-size:12px;">Luồng rà soát an toàn: <strong>👁 Xem trước</strong> → <strong>💾 Lưu</strong> → <strong>🔄 Đồng bộ báo cáo</strong></span>
         </div>
 
         <div id="proc-specialist-banner" class="alert-banner hidden" style="background:#f0f9ff;border-color:#bae6fd;color:#075985;">
@@ -846,7 +855,10 @@
                 <strong>Trạng thái các file dữ liệu đang gắn vào niên độ <span id="proc-uploads-year-lbl">2026</span></strong>
                 <div class="text-muted" style="font-size:11.5px;">Cho biết chính xác mỗi file sau khi Ghi nhận (Publish) được lưu vào phân vùng nào trên máy chủ Firestore và lúc nào.</div>
               </div>
-              <span class="pill pill-teal">2 trụ cột: Giải ngân (KHV / KHVKD) &amp; Dư tạm ứng (3–6–9)</span>
+              <div class="row-wrap" style="gap:6px;">
+                <span class="pill pill-teal">2 trụ cột: Giải ngân (KHV / KHVKD) &amp; Dư tạm ứng (3–6–9)</span>
+                <button id="btn-tools-sync-reports" class="btn btn-teal btn-sm" type="button" title="Chạy đồng bộ lại toàn bộ chứng từ & KHV sang Tab 1–2">🔄 Đồng bộ báo cáo</button>
+              </div>
             </div>
             <div id="proc-last-uploads-grid" class="upload-status-grid"></div>
           </div>
@@ -990,8 +1002,18 @@
                 <button id="btn-khv-add-proj" class="btn btn-indigo btn-sm" type="button">+ Thêm dự án mới</button>
                 <button id="btn-khv-merge-toggle" class="btn btn-amber btn-sm" type="button">🔗 Gợi ý ghép mã &amp; gộp</button>
                 <button id="btn-khv-export-xlsx" class="btn btn-slate btn-sm" type="button">⬇ Xuất Excel KHV (8 sheet)</button>
-                <button id="btn-khv-save-sync" class="btn btn-teal btn-sm" type="button">💾 Lưu &amp; Đồng bộ báo cáo</button>
+                <button id="btn-khv-preview-diff" class="btn btn-light btn-sm" type="button">👁 Xem trước</button>
+                <button id="btn-khv-save-only" class="btn btn-indigo btn-sm" type="button">💾 Lưu sổ QĐ</button>
+                <button id="btn-khv-save-sync" class="btn btn-teal btn-sm" type="button">🔄 Đồng bộ báo cáo</button>
               </div>
+            </div>
+
+            <div id="khv-review-panel" class="preview-card hidden" style="padding:12px 14px;">
+              <div class="row-between" style="margin-bottom:8px;">
+                <strong style="color:#0f766e;">👁 Xem trước thay đổi Sổ QĐ trước khi Lưu / Đồng bộ</strong>
+                <button id="btn-khv-review-close" class="btn btn-light btn-sm" type="button">Đóng</button>
+              </div>
+              <div id="khv-review-body"></div>
             </div>
 
             <div class="grid grid-5">
@@ -1112,8 +1134,17 @@
               </div>
               <div class="row-wrap" style="gap:6px;">
                 <span id="rec-cross-badge" class="pill pill-indigo">0 nhóm</span>
-                <button id="btn-save-cross-year" class="btn btn-indigo btn-sm" type="button">💾 Lưu &amp; Áp dụng quyết định</button>
+                <button id="btn-cy-preview" class="btn btn-light btn-sm" type="button">👁 Xem trước</button>
+                <button id="btn-cy-save-only" class="btn btn-indigo btn-sm" type="button">💾 Lưu quyết định</button>
+                <button id="btn-save-cross-year" class="btn btn-teal btn-sm" type="button">🔄 Đồng bộ báo cáo</button>
               </div>
+            </div>
+            <div id="cy-review-panel" class="hidden" style="padding:10px 14px;background:#f0fdfa;border-bottom:1px solid #99f6e4;">
+              <div class="row-between" style="margin-bottom:6px;">
+                <strong style="color:#0f766e;">👁 Xem trước tác động các quyết định chứng từ khác năm</strong>
+                <button id="btn-cy-review-close" class="btn btn-light btn-sm" type="button">Đóng</button>
+              </div>
+              <div id="cy-review-body"></div>
             </div>
             <div id="rec-cross-unit-pills" class="row-wrap" style="padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;gap:6px;"></div>
             <div class="table-wrap-sm" style="max-height:420px;">
@@ -1156,7 +1187,18 @@
                 <strong>Thêm mới Chủ đầu tư &amp; Cấu hình tên rút gọn</strong>
                 <div class="text-muted" style="font-size:11.5px;">Chủ đầu tư mới sẽ xuất hiện ngay trong danh sách chọn khi thêm/sửa dự án ở Sổ QĐ KHV. Tên rút gọn được dùng trên Heatmap và biểu đồ (rê chuột vẫn hiện tên đầy đủ).</div>
               </div>
-              <button id="btn-inv-save-catalog" class="btn btn-teal btn-sm" type="button">💾 Lưu tên rút gọn</button>
+              <div class="row-wrap" style="gap:6px;">
+                <button id="btn-inv-preview" class="btn btn-light btn-sm" type="button">👁 Xem trước</button>
+                <button id="btn-inv-save-catalog" class="btn btn-indigo btn-sm" type="button">💾 Lưu danh mục</button>
+                <button id="btn-inv-sync" class="btn btn-teal btn-sm" type="button">🔄 Đồng bộ báo cáo</button>
+              </div>
+            </div>
+            <div id="inv-review-panel" class="preview-card hidden" style="padding:10px 14px;">
+              <div class="row-between" style="margin-bottom:6px;">
+                <strong style="color:#0f766e;">👁 Xem trước thay đổi tên rút gọn Chủ đầu tư</strong>
+                <button id="btn-inv-review-close" class="btn btn-light btn-sm" type="button">Đóng</button>
+              </div>
+              <div id="inv-review-body"></div>
             </div>
             <div class="grid grid-3" style="align-items:end;background:#f8fafc;padding:10px;border-radius:10px;border:1px solid #e2e8f0;">
               <div><label class="field-lbl">Tên Chủ đầu tư đầy đủ</label><input id="inv-new-full" type="text" placeholder="Vd: Ban QLDA ĐTXD khu vực..." class="inp inp-sm" style="width:100%;" /></div>
