@@ -5,6 +5,8 @@ import {
   UNIT_LABELS,
   KBNN_UNIT_MAP,
   mapKbnnToUnit,
+  normalizeUnitCode,
+  detectUnit,
   processTabmisFiles,
 } from '../lib/processors.js';
 
@@ -14,20 +16,31 @@ function makeTsvFile(name, rows) {
   return { originalname: name, buffer: Buffer.from(`${hdr}\n${body}\n`, 'utf8') };
 }
 
-test('UNIT_LABELS and KBNN_UNIT_MAP cover all units including gd3 and dual-KBNN gd5', () => {
-  assert.equal(UNIT_LABELS.gd3, 'PGD số 3');
+test('UNIT_LABELS, KBNN_UNIT_MAP, normalizeUnitCode, and detectUnit cover all 11 disbursement units including nv3, nv4, gd8 (2275)', () => {
+  assert.equal(UNIT_LABELS.nv1, 'NV 1');
+  assert.equal(UNIT_LABELS.nv3, 'NV 3');
+  assert.equal(UNIT_LABELS.nv4, 'NV 4');
+  assert.equal(UNIT_LABELS.gd3, 'PGD 3');
+  assert.equal(UNIT_LABELS.gd8, 'PGD 8');
   assert.equal(KBNN_UNIT_MAP['2261'], 'nv1');
   assert.equal(KBNN_UNIT_MAP['2267'], 'gd1');
   assert.equal(KBNN_UNIT_MAP['2266'], 'gd2');
   assert.equal(KBNN_UNIT_MAP['2264'], 'gd3');
   assert.equal(KBNN_UNIT_MAP['2271'], 'gd4');
   assert.equal(KBNN_UNIT_MAP['2272'], 'gd5');
-  assert.equal(KBNN_UNIT_MAP['2275'], 'gd5');
   assert.equal(KBNN_UNIT_MAP['2273'], 'gd6');
   assert.equal(KBNN_UNIT_MAP['2274'], 'gd7');
+  assert.equal(KBNN_UNIT_MAP['2275'], 'gd8');
   assert.equal(mapKbnnToUnit('2272'), 'gd5');
-  assert.equal(mapKbnnToUnit('2275'), 'gd5');
+  assert.equal(mapKbnnToUnit('2275'), 'gd8');
   assert.equal(mapKbnnToUnit('9999'), 'unknown');
+  assert.equal(normalizeUnitCode('PGD 8'), 'gd8');
+  assert.equal(normalizeUnitCode('2275'), 'gd8');
+  assert.equal(normalizeUnitCode('NV 3'), 'nv3');
+  assert.equal(normalizeUnitCode('nv4'), 'nv4');
+  assert.equal(detectUnit([], 'nv3.xlsx'), 'nv3');
+  assert.equal(detectUnit([], 'nv4_96.xlsx'), 'nv4');
+  assert.equal(detectUnit([], 'gd8.xlsx'), 'gd8');
 });
 
 test('processTabmisFiles normalizes signed 1813/1713/8211 without double counting prior balance', () => {

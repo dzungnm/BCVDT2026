@@ -2,7 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { processDTKBFiles, classifySourceCode, DEFAULT_REPORT_SOURCES, buildDcReview, processTabmisFiles } from '../lib/processors.js';
-import { scopeDatasetForUser, normalizeUsersList, getAllowedTabsForUser, ROLE_DEFAULT_TABS, syncDisbursementsFromVouchers, normalizeReportSources, DASHBOARD_CHART_KEYS, DEFAULT_DASHBOARD_VISIBILITY, normalizeDashboardVisibility } from '../server.js';
+import {
+  scopeDatasetForUser,
+  normalizeUsersList,
+  getAllowedTabsForUser,
+  ROLE_DEFAULT_TABS,
+  syncDisbursementsFromVouchers,
+  normalizeReportSources,
+  DASHBOARD_CHART_KEYS,
+  DEFAULT_DASHBOARD_VISIBILITY,
+  normalizeDashboardVisibility,
+  crossYearVoucherKey,
+  isFakeUnitInvestor,
+  consolidateProjectsByDisbursementUnit,
+  applyKhvKdLedgerToProjects,
+} from '../server.js';
 
 const NV1_PATH = '/home/antigravity/.gemini/jetski/brain/v1/default/jetski_remote_agents_3p_devbox/4d1cdd28-57a2-48bc-a02b-97d1e359f2a4/scratch/nv1.xlsx';
 
@@ -323,3 +337,80 @@ test('v2.8: computeUnitComparison attributes shared KHV to the unit where paymen
   assert.equal(byU.gd6.khv, 200);
   assert.equal(rows.reduce((s, r) => s + r.khv, 0), 2650);
 });
+
+test('v2.9 consolidateProjectsByDisbursementUnit removes fake PGD investors, consolidates single-PGD duplicates, and honors explicit KHV unit', () => {
+  assert.equal(isFakeUnitInvestor('PGD số 4 (Chưa gắn KHV)'), true);
+  assert.equal(isFakeUnitInvestor('Đơn vị PGD số 4'), true);
+  assert.equal(isFakeUnitInvestor('BQLDA ĐTXD công trình giao thông và nông nghiệp phía Bắc'), false);
+
+  const raw = [
+    { unit: 'nv1', code: '7975392', name: 'ODA Phía Bắc', investor: 'BQLDA phía Bắc', khv26: 1000, khv25: 200, khv26_dat: 0, khv26_khac: 1000, tt26: 500, tt25: 0, tt26_dat: 0, tt26_khac: 500, src: { oda: 500 } },
+    { unit: 'gd4', code: '7975392', name: 'ODA Phía Bắc', investor: 'PGD số 4 (Chưa gắn KHV)', khv26: 0, khv25: 0, khv26_dat: 0, khv26_khac: 0, tt26: 600, tt25: 100, tt26_dat: 0, tt26_khac: 600, src: { oda: 600 }, outsideKhv: true },
+    { unit: 'nv1', code: '8100001', name: 'DA Explicit Unit', investor: 'Sở Xây dựng', khv26: 300, khv25: 0, khv26_dat: 0, khv26_khac: 300, tt26: 0, tt25: 0, tt26_dat: 0, tt26_khac: 0, src: {} },
+    { unit: 'gd7', code: '9999999', name: 'DA Unmatched', investor: 'Đơn vị PGD số 7', khv26: 0, khv25: 0, tt26: 50, tt25: 0, src: {} },
+  ];
+  const khvLedger = { rows: [{ code: '8100001', unit: 'gd8' }] };
+  const { projects: res, mergedCount, cleanedInvestorCount } = consolidateProjectsByDisbursementUnit(raw, null, khvLedger, null);
+  assert.equal(mergedCount, 1);
+  assert.ok(cleanedInvestorCount >= 2);
+  assert.equal(res.filter((p) => p.code === '7975392').length, 1);
+  const oda = res.find((p) => p.code === '7975392');
+  assert.equal(oda.unit, 'gd4');
+  assert.equal(oda.investor, 'BQLDA phía Bắc');
+  assert.equal(oda.khv26, 1000);
+  assert.equal(oda.khv25, 200);
+  assert.equal(oda.tt26, 600);
+  assert.equal(oda.tt25, 100);
+  assert.equal(oda.outsideKhv, false);
+
+  const exp = res.find((p) => p.code === '8100001');
+  assert.equal(exp.unit, 'gd8');
+
+  const unm = res.find((p) => p.code === '9999999');
+  assert.equal(unm.investor, 'Chưa xác định CĐT');
+  assert.equal(res.some((p) => isFakeUnitInvestor(p.investor)), false);
+});
+
+test('v2.9 applyKhvKdLedgerToProjects updates khv25 from khvkd ledger and respects unit column', () => {
+  const projects = [
+    { unit: 'nv1', code: '8000001', name: 'DA A', investor: 'CĐT A', khv25: 0, khv26: 500, tt25: 0, tt26: 0, src: {} },
+  ];
+  const khvkdLedger = {
+    decisions: [{ id: 'qd1', label: 'QĐ Kéo dài' }],
+    rows: [
+      { code: '8000001', name: 'DA A', investor: 'CĐT A', srcCode: '44', unit: '', total: 120.5 },
+      { code: '8000002', name: 'DA B KD Only', investor: 'CĐT B', srcCode: '42', unit: 'gd4', total: 80 },
+    ],
+  };
+  const { projects: out } = applyKhvKdLedgerToProjects(khvkdLedger, projects);
+  const a = out.find((p) => p.code === '8000001');
+  const b = out.find((p) => p.code === '8000002');
+  assert.equal(a.khv25, 120.5);
+  assert.equal(a.khv26, 500);
+  assert.equal(b.unit, 'gd4');
+  assert.equal(b.khv25, 80);
+  assert.equal(b.khv26, 0);
+});
+
+test('v2.9 syncDisbursementsFromVouchers applies approved cross_year_decisions (tt26 / tt25 / skip)', () => {
+  const dcRow = { u: 'nv1', c: '8169700', n: 'DA Test', y: '2025', type: 'DC', a: -571.13, s: ['', '', '2', '8169700', '', '', '', '', '2261', '44'] };
+  const key = crossYearVoucherKey(dcRow);
+  const baseProj = [{ unit: 'nv1', code: '8169700', name: 'DA Test', investor: 'CĐT A', khv25: 1000, khv26: 0, tt25: 0, tt26: 0, tt26_dat: 0, tt26_khac: 0, src: {} }];
+  const vouchers = {
+    c301_summary: [{ u: 'nv1', c: '8169700', n: 'DA Test', y: '2026', a: 571.13, s: ['8211', '9251', '2', '8169700', '', '', '', '', '2261', '44'] }],
+    dc_rows: [],
+    c205a_rows: [],
+    cross_year_vouchers: [dcRow],
+    cross_year_decisions: { [key]: { action: 'tt26', note: 'Ghi nhận giảm năm nay' } },
+  };
+  const r1 = syncDisbursementsFromVouchers(baseProj, vouchers, 2026, { mode: 'khv-sync' });
+  const p1 = r1.projects.find((p) => p.code === '8169700');
+  // Since khv25 > 0 and khv26 === 0, v2.7 khv25-only routing moves c301 2026 into tt25, while explicit tt26 decision applies to tt26
+  assert.equal(p1.tt26, -571.13);
+
+  const vouchers2 = { ...vouchers, cross_year_decisions: { [key]: { action: 'tt25', note: 'Ghi nhận giảm kéo dài' } } };
+  const r2 = syncDisbursementsFromVouchers(baseProj, vouchers2, 2026, { mode: 'khv-sync' });
+  const p2 = r2.projects.find((p) => p.code === '8169700');
+  assert.equal(p2.tt25, 0); // 571.13 - 571.13 = 0
+});
+

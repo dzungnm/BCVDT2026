@@ -65,7 +65,7 @@
                 <span id="hdr-role-badge" class="role-badge role-admin hidden">Admin</span>
               </div>
               <p class="hdr-meta">
-                <span id="hdr-unit-badge">KV VII - NV1</span>
+                <span id="hdr-unit-badge">KBNN Khu vực VII - NV 1</span>
                 <span>•</span>
                 <span id="hdr-window-badge" class="pill pill-teal" style="font-size:10.5px;">Khung: 01/01/2026 – 28/02/2027</span>
                 <span>•</span>
@@ -188,7 +188,7 @@
 
         <div id="dash-alert-banner" class="alert-banner hidden">
           <span id="dash-alert-text"></span>
-          <button data-goto-tab="reconcile" class="btn-link" style="color:#9f1239;" type="button">Xem chi tiết đối chiếu →</button>
+          <button data-goto-tab="process" data-goto-sub="khv-audit" class="btn-link" style="color:#9f1239;" type="button">Xem chi tiết đối chiếu KHV →</button>
         </div>
 
         <div id="dash-admin-vis-bar" class="dash-admin-vis-bar hidden hide-in-present">
@@ -207,12 +207,12 @@
           <div class="row-between" style="margin-bottom:10px;gap:10px;flex-wrap:wrap;">
             <div>
               <strong id="dash-stack-title">Số liệu giải ngân theo Chủ đầu tư (Top 10 theo KHV)</strong>
-              <div id="dash-stack-desc" class="text-muted" style="font-size:11px;">Hiển thị đầy đủ tên đơn vị, tổng KHV &amp; tỷ lệ (%) — có thể chuyển sang Top 10 tồn vốn chưa giải ngân (C) và gộp nhóm còn lại.</div>
+              <div id="dash-stack-desc" class="text-muted" style="font-size:11px;">Hiển thị đầy đủ tên đơn vị, tổng KHV &amp; tỷ lệ (%) — có thể chuyển sang Top 10 tồn vốn chưa giải ngân và gộp nhóm còn lại.</div>
             </div>
             <div class="row-wrap" style="gap:8px;align-items:center;">
               <div class="subtab-group">
-                <button id="dash-stack-mode-khv" class="subtab-btn active" type="button" style="padding:4px 10px;font-size:11.5px;">A. Top 10 KHV</button>
-                <button id="dash-stack-mode-rem" class="subtab-btn" type="button" style="padding:4px 10px;font-size:11.5px;">C. Top 10 tồn vốn</button>
+                <button id="dash-stack-mode-khv" class="subtab-btn active" type="button" style="padding:4px 10px;font-size:11.5px;">Top 10 KHV</button>
+                <button id="dash-stack-mode-rem" class="subtab-btn" type="button" style="padding:4px 10px;font-size:11.5px;">Top 10 tồn vốn</button>
               </div>
               <label class="chk-lbl" style="font-size:11.5px;"><input type="checkbox" id="dash-stack-group-other" checked /><span>Gộp CĐT còn lại</span></label>
               <span id="chart-unit-lbl-1" class="text-muted" style="font-size:11px;">ĐVT: Triệu đồng</span>
@@ -240,7 +240,7 @@
                 <div class="chart-box-sm"><canvas id="chart-khv-donut"></canvas></div>
               </div>
               <div>
-                <div class="donut-col-title">Cơ cấu Giải ngân</div>
+                <div class="donut-col-title">Cơ cấu Giải ngân (% so với KHV)</div>
                 <div class="chart-box-sm"><canvas id="chart-source-donut"></canvas></div>
               </div>
             </div>
@@ -268,7 +268,7 @@
           <div id="dash-card-pct" class="card">
             <div class="row-between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap;">
               <div>
-                <strong>B. Xếp hạng Tỷ lệ giải ngân (%) theo CĐT (Top 10)</strong>
+                <strong>Xếp hạng Tỷ lệ giải ngân (%) theo CĐT (Top 10)</strong>
                 <div id="dash-pct-sub" class="text-muted" style="font-size:11px;">Lọc bỏ CĐT vốn nhỏ dưới ngưỡng · Xanh ≥80% · Teal ≥50% · Cam &lt;50%</div>
               </div>
               <div class="row-wrap" style="gap:8px;align-items:center;">
@@ -294,8 +294,8 @@
         <div id="dash-card-heatmap" class="card-flush">
           <div class="card-head">
             <div>
-              <strong>Thẻ xếp hạng Heatmap theo Nguồn vốn</strong>
-              <div class="text-muted" style="font-size:11px;">Xanh đậm ≥80% · Teal 50–79% · Vàng 25–49% · Đỏ nhạt &lt;25% · Xám: Không có KHV</div>
+              <strong>Thẻ xếp hạng Heatmap theo Nguồn vốn (Chủ đầu tư)</strong>
+              <div class="text-muted" style="font-size:11px;">Xanh đậm ≥80% · Teal 50–79% · Vàng 25–49% · Đỏ nhạt &lt;25% · Xám: Không có KHV (rê chuột xem tên CĐT đầy đủ)</div>
             </div>
             <button class="dash-vis-toggle-btn hidden hide-in-present" data-dash-vis-key="heatmap" type="button">👁 Đang hiện</button>
           </div>
@@ -303,13 +303,13 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th class="center" style="width:42px;">TT</th>
-                  <th style="min-width:260px;">Chủ đầu tư</th>
-                  <th class="num">Tổng KHV</th>
-                  <th class="center" style="width:105px;">Tổng hợp</th>
-                  <th class="center" style="width:105px;">Nguồn đất</th>
-                  <th class="center" style="width:105px;">Nguồn khác</th>
-                  <th class="center" style="width:105px;">KHV kéo dài</th>
+                  <th class="center" style="width:38px;">TT</th>
+                  <th style="width:210px;max-width:220px;">Chủ đầu tư</th>
+                  <th class="num" style="width:120px;">Tổng KHV</th>
+                  <th class="center" style="width:110px;">Tổng hợp</th>
+                  <th class="center" style="width:110px;">Nguồn đất</th>
+                  <th class="center" style="width:110px;">Nguồn khác</th>
+                  <th class="center" style="width:110px;">KHV kéo dài</th>
                 </tr>
               </thead>
               <tbody id="heatmap-tbody"></tbody>
@@ -317,12 +317,12 @@
           </div>
         </div>
 
-        <!-- So sánh tiến độ theo Đơn vị (NV1 & 6 PGD) -->
+        <!-- So sánh tiến độ theo Đơn vị thực hiện giải ngân -->
         <div id="dash-unit-comp-card" class="card">
           <div class="row-between" style="margin-bottom:10px;">
             <div>
-              <strong>So sánh tiến độ giải ngân giữa các đơn vị (NV1 &amp; các PGD)</strong>
-              <div class="text-muted" style="font-size:11px;">Nguyên tắc: Thanh toán ở đơn vị nào thì kế hoạch vốn của dự án đó tính về đơn vị đó (không tính trùng KHV giữa NV1 và PGD).</div>
+              <strong>So sánh tiến độ giải ngân giữa các đơn vị (NV 1–4 &amp; PGD 1–8)</strong>
+              <div class="text-muted" style="font-size:11px;">Tổng hợp theo từng đơn vị thực hiện giải ngân (số thanh toán theo mã KBNN; KHV gắn tại đơn vị thực hiện).</div>
             </div>
             <button class="dash-vis-toggle-btn hidden hide-in-present" data-dash-vis-key="unitComp" type="button">👁 Đang hiện</button>
           </div>
@@ -548,13 +548,21 @@
 
         <div id="adv-pending-card" class="card-flush card-indigo hidden">
           <div class="card-head" style="background:#eef2ff;color:#312e81;">
-            <strong>Rà soát chứng từ chờ xử lý (thiếu HM-TM / lệch Năm KHV / DC)</strong>
+            <strong>Rà soát chứng từ chờ xử lý (thiếu HM-TM / lệch Năm KHV / không khớp sổ mốc / DC)</strong>
             <div class="row-wrap" style="gap:6px;">
               <span id="adv-pending-badge" class="pill pill-indigo">0 mục</span>
               <button id="btn-adv-resolve-submit" class="btn btn-indigo btn-sm" type="button">Áp dụng xử lý</button>
             </div>
           </div>
           <div id="adv-pending-body" style="padding:10px 14px;"></div>
+        </div>
+
+        <div id="adv-missing-hmtm-card" class="card-flush card-amber hidden">
+          <div class="card-head card-head-amber">
+            <strong>Rà soát số dư tạm ứng đang thiếu mã HM-TM (gán mã hợp đồng từ chứng từ cùng Mã DA)</strong>
+            <span id="adv-missing-hmtm-badge" class="pill pill-amber">0 khoản dư</span>
+          </div>
+          <div id="adv-missing-hmtm-body" style="padding:10px 14px;"></div>
         </div>
 
         <div class="grid grid-5">
@@ -647,15 +655,8 @@
         </div>
       </section>
 
-      <!-- ================= TAB 4: ĐỐI CHIẾU & SO SÁNH ================= -->
+      <!-- ================= TAB 4: ĐỐI CHIẾU & SO SÁNH (THUẦN SO SÁNH ĐA NGUỒN) ================= -->
       <section id="tab-reconcile" class="section-stack hidden">
-        <div class="card row-between">
-          <div class="subtab-group">
-            <button data-rec-sub="compare" class="subtab-btn active" type="button">So sánh đa nguồn (Tabmis ↔ ĐTKB ↔ THBC)</button>
-            <button data-rec-sub="audit" class="subtab-btn" type="button">Đối chiếu KHV, Gợi ý mã &amp; Bổ sung thủ công</button>
-          </div>
-        </div>
-
         <div id="rec-panel-compare" class="section-stack">
           <div id="tabmis-admin-banner" class="alert-banner hidden" style="background:#f0f9ff;border-color:#7dd3fc;color:#0c4a6e;">
             <span id="tabmis-admin-summary-text">Chế độ Quản trị viên: <strong>Tabmis là sổ cái gốc dùng đối chiếu &amp; chốt cuối tháng / quý / năm</strong> — giữa kỳ số liệu có thể chưa cập nhật kịp. CKC là số chưa kết sổ (có thể thay đổi). Số âm ở <code>1713−|1813|</code> do nộp trả (<code>C205a</code>) làm giảm dư tạm ứng. Lãnh đạo không thấy bảng cảnh báo này.</span>
@@ -779,64 +780,6 @@
             </div>
           </div>
         </div>
-
-        <div id="rec-panel-audit" class="section-stack hidden">
-          <div class="grid grid-4">
-            <div class="card"><div class="kpi-title">Lỗi công thức Excel gốc</div><div id="audit-kpi-formula" class="kpi-val-sm text-emerald tabular-nums">0</div><div class="kpi-sub">Đã xử lý động</div></div>
-            <div class="card"><div class="kpi-title">Lỗi #DIV/0!</div><div id="audit-kpi-div0" class="kpi-val-sm text-emerald tabular-nums">0</div><div class="kpi-sub">Hiển thị "—" khi KHV = 0</div></div>
-            <div class="card"><div class="kpi-title">Chứng từ thiếu mã</div><div id="audit-kpi-missing" class="kpi-val-sm text-amber tabular-nums">0</div><div class="kpi-sub">Lọc theo Cấp NS (M=2)</div></div>
-            <div class="card"><div class="kpi-title">Cần kiểm tra thủ công</div><div id="rec-manual-count" class="kpi-val-sm text-rose tabular-nums">0</div><div class="kpi-sub">Chưa có dòng chứng từ</div></div>
-          </div>
-
-          <div class="card-flush card-rose">
-            <div class="card-head card-head-rose"><strong>Cảnh báo KHV = 0 nhưng có thanh toán / Giảm trừ = 0</strong><span id="rec-zero-badge">0 mục</span></div>
-            <div class="table-wrap-sm">
-              <table class="data-table">
-                <thead><tr><th>Loại</th><th>Tên dự án</th><th>Mã DA</th><th>Chủ đầu tư</th><th class="num">Tổng KHV</th><th class="num">Tổng TT</th><th>Diễn giải</th></tr></thead>
-                <tbody id="rec-zero-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <details id="rec-cross-card" class="card-flush card-indigo" open>
-            <summary class="card-head" style="cursor:pointer;list-style:none;background:#eef2ff;color:#312e81;">
-              <strong>Chứng từ khác năm KHV cần chốt logic (C205a nộp trả / DC điều chỉnh)</strong>
-              <span id="rec-cross-badge" class="pill pill-indigo">0 nhóm</span>
-            </summary>
-            <div style="padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:11.5px;color:#475569;">
-              <strong>Đề xuất nguyên tắc hạch toán chờ duyệt:</strong> Chứng từ <code>C205a</code> / <code>DC</code> <strong>cùng năm KHV</strong> được cộng/trừ trực tiếp vào giải ngân năm đó. Chứng từ <strong>khác năm KHV</strong> (vd: hoàn trả năm 2023/2025 phát sinh trong năm 2026) tạm <strong>tách riêng ở bảng dưới</strong> — đề xuất 3 phương án: <em>(A) Đưa vào KHV kéo dài nếu năm = N−1; (B) Theo dõi riêng giảm trừ lũy kế không trừ KHV năm N; (C) Loại khỏi báo cáo giải ngân năm N và chỉ trừ Dư tạm ứng.</em>
-            </div>
-            <div class="table-wrap-sm">
-              <table class="data-table">
-                <thead><tr><th class="center">Loại CT</th><th class="center">Đơn vị</th><th class="center">Năm KHV gốc</th><th>Mã DA</th><th>Tên dự án</th><th class="center">Nguồn</th><th class="num">Số tiền</th><th>Lý do tách riêng</th></tr></thead>
-                <tbody id="rec-cross-tbody"></tbody>
-              </table>
-            </div>
-          </details>
-
-          <div class="card-flush">
-            <div class="card-head"><strong>Gợi ý ghép Tên ↔ Mã dự án &amp; Mã cha–con</strong><span id="rec-suggest-badge" class="pill pill-teal">0 gợi ý</span></div>
-            <div class="table-wrap-sm">
-              <table class="data-table">
-                <thead><tr><th>Loại</th><th>Tên dự án trên KHV</th><th>Mã hiện tại</th><th>Mã gợi ý</th><th class="center">Độ khớp</th><th class="num">Hành động</th></tr></thead>
-                <tbody id="rec-suggest-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card-flush card-amber">
-            <div class="card-head card-head-amber">
-              <strong>Bổ sung thanh toán &amp; ghi chú thủ công (Cá nhân)</strong>
-              <input id="rec-manual-search" type="text" placeholder="Lọc tên / mã / CĐT..." class="inp inp-sm" style="width:210px;" />
-            </div>
-            <div class="table-wrap-sm">
-              <table class="data-table">
-                <thead><tr><th>Dự án</th><th>Mã DA</th><th class="num">Tổng KHV</th><th class="num">TT hiện có</th><th class="num">Bổ sung TT (<span class="unit-lbl">Triệu đồng</span>)</th><th>Ghi chú</th></tr></thead>
-                <tbody id="rec-manual-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-        </div>
       </section>
 
       <!-- ================= TAB 5: TRA CỨU VĂN BẢN ================= -->
@@ -882,9 +825,11 @@
       <section id="tab-process" class="section-stack hidden">
         <div class="card row-between">
           <div class="subtab-group">
-            <button data-proc-sub="tools" class="subtab-btn active" type="button">Tiền xử lý file thô &amp; Nạp dữ liệu</button>
-            <button data-proc-sub="khv-ledger" class="subtab-btn" type="button">Khung theo dõi KHV (Sổ QĐ)</button>
-            <button data-proc-sub="coa" class="subtab-btn" type="button">Bộ lọc 10 phân đoạn mã (K → T)</button>
+            <button data-proc-sub="tools" class="subtab-btn active" type="button">1. Tiền xử lý &amp; Nạp file</button>
+            <button data-proc-sub="khv-ledger" class="subtab-btn" type="button">2. Sổ QĐ KHV (Năm nay &amp; Kéo dài)</button>
+            <button data-proc-sub="khv-audit" class="subtab-btn" type="button">3. Đối chiếu KHV, DC khác năm &amp; Gợi ý mã</button>
+            <button data-proc-sub="investors" class="subtab-btn" type="button">4. Danh mục Chủ đầu tư</button>
+            <button data-proc-sub="coa" class="subtab-btn" type="button">5. Bộ lọc 10 phân đoạn (K → T)</button>
           </div>
           <span class="text-muted" style="font-size:12px;">Luồng an toàn 2 bước: <strong>Xem trước</strong> → <strong>Ghi nhận (Publish)</strong></span>
         </div>
@@ -901,7 +846,7 @@
                 <strong>Trạng thái các file dữ liệu đang gắn vào niên độ <span id="proc-uploads-year-lbl">2026</span></strong>
                 <div class="text-muted" style="font-size:11.5px;">Cho biết chính xác mỗi file sau khi Ghi nhận (Publish) được lưu vào phân vùng nào trên máy chủ Firestore và lúc nào.</div>
               </div>
-              <span class="pill pill-teal">2 trụ cột: Giải ngân (KHV) &amp; Dư tạm ứng (3–6–9)</span>
+              <span class="pill pill-teal">2 trụ cột: Giải ngân (KHV / KHVKD) &amp; Dư tạm ứng (3–6–9)</span>
             </div>
             <div id="proc-last-uploads-grid" class="upload-status-grid"></div>
           </div>
@@ -930,18 +875,26 @@
             </div>
           </div>
 
-          <!-- 0. Nạp File KHV (Admin only) -->
+          <!-- 0. Nạp File KHV trong năm & KHV kéo dài (Admin / quyền KHV) -->
           <div id="proc-khv-card" class="card card-amber section-stack hidden" style="gap:10px;">
             <div class="row-between">
-              <strong>0. Nạp File Kế hoạch vốn (KHV) &amp; Rà soát Chủ đầu tư (Đa niên độ)</strong>
-              <span class="pill pill-amber">Chỉ Quản trị viên</span>
+              <strong>0. Nạp File Kế hoạch vốn trong năm (<code>khv</code>) &amp; Kế hoạch vốn kéo dài (<code>khvkd</code>)</strong>
+              <span class="pill pill-amber">Quyền KHV</span>
             </div>
-            <div class="text-muted" style="font-size:11.5px;">Hỗ trợ cả 2 mẫu: <strong>(1) Sheet KHVKD / KHV năm</strong> và <strong>(2) Sổ theo dõi các cột QĐ giao vốn</strong> (tự động cộng gộp nhiều dòng cùng mã DA 7 số, chống trùng lặp và <strong>chặn ghi nhận nếu tổng KHV = 0</strong>). Nếu file chỉ cập nhật năm nay, hệ thống có tùy chọn <em>Giữ nguyên KHV kéo dài hiện có</em>.</div>
-            <div class="row-wrap">
-              <input type="file" id="proc-khv-file" accept=".xlsx,.xls" class="inp" style="flex:1;min-width:240px;" />
-              <button id="btn-khv-preview" class="btn btn-amber" type="button">Phân tích &amp; So sánh CĐT</button>
+            <div class="text-muted" style="font-size:11.5px;">Cả 2 file dùng cùng cấu trúc Sổ QĐ (hỗ trợ thêm cột <strong>Đơn vị giải ngân</strong> cạnh <strong>Nguồn vốn</strong> để chỉ định dự án thuộc NV 1–4 / PGD 1–8 khi có thanh toán ở 2 nơi). Quy ước: <code>khv</code> = KHV trong năm · <code>khvkd</code> = KHV kéo dài.</div>
+            <div class="grid grid-2">
+              <div class="status-box section-stack" style="gap:8px;">
+                <strong style="color:#b45309;">0a. File KHV trong năm (<code>khv.xlsx</code>)</strong>
+                <input type="file" id="proc-khv-file" accept=".xlsx,.xls" class="inp" />
+                <button id="btn-khv-preview" class="btn btn-amber" type="button">Phân tích KHV năm nay</button>
+              </div>
+              <div class="status-box section-stack" style="gap:8px;background:#f0fdfa;border-color:#99f6e4;">
+                <strong style="color:#0f766e;">0b. File KHV kéo dài (<code>khvkd.xlsx</code>)</strong>
+                <input type="file" id="proc-khvkd-file" accept=".xlsx,.xls" class="inp" />
+                <button id="btn-khvkd-preview" class="btn btn-teal" type="button">Phân tích KHV kéo dài</button>
+              </div>
             </div>
-            <div id="proc-khv-status" class="status-box">Chọn file KHV của niên độ đang mở để kiểm tra thay đổi trước khi Ghi nhận.</div>
+            <div id="proc-khv-status" class="status-box">Chọn file <code>khv.xlsx</code> (năm nay) hoặc <code>khvkd.xlsx</code> (kéo dài) để kiểm tra trước khi Ghi nhận.</div>
           </div>
 
           <div class="grid grid-2">
@@ -1016,16 +969,20 @@
           </div>
         </div>
 
-        <!-- Subtab 2: Khung theo dõi KHV (Sổ QĐ) -->
+        <!-- Subtab 2: Khung theo dõi KHV (Sổ QĐ — Năm nay & Kéo dài) -->
         <div id="proc-panel-khv-ledger" class="section-stack hidden">
           <div class="card section-stack" style="gap:12px;">
             <div class="row-between">
               <div>
                 <div class="row-wrap" style="gap:8px;">
-                  <strong style="font-size:15px;">Khung theo dõi Kế hoạch vốn — Sổ Quyết định (KHV <span id="khv-ledger-yr-lbl">2026</span>)</strong>
+                  <strong style="font-size:15px;">Khung theo dõi Kế hoạch vốn — Sổ Quyết định (<span id="khv-ledger-mode-lbl">KHV</span> <span id="khv-ledger-yr-lbl">2026</span>)</strong>
+                  <div class="subtab-group" style="padding:2px;">
+                    <button id="btn-khv-mode-cur" class="subtab-btn active" type="button" style="padding:3px 9px;font-size:11.5px;">KHV trong năm</button>
+                    <button id="btn-khv-mode-kd" class="subtab-btn" type="button" style="padding:3px 9px;font-size:11.5px;">KHV kéo dài (khvkd)</button>
+                  </div>
                   <span id="khv-dirty-badge" class="dirty-pill hidden">● Có thay đổi chưa lưu</span>
                 </div>
-                <div class="text-muted" style="font-size:11.5px;margin-top:2px;">Theo dõi song song các cột QĐ giao/điều chỉnh vốn (nhập trực tiếp, hỗ trợ số âm điều chỉnh giảm) và phân tách 7 nguồn vốn <code>42, 43, 44, 45, 49, 53, 54</code>. Không phân nhóm dòng.</div>
+                <div class="text-muted" style="font-size:11.5px;margin-top:2px;">Theo dõi song song các cột QĐ giao/điều chỉnh vốn (hỗ trợ số âm), cột <strong>Đơn vị giải ngân</strong> cạnh <strong>Nguồn vốn</strong> (<code>42..69</code>) để xác định dự án thuộc đơn vị nào khi thanh toán nhiều nơi.</div>
               </div>
               <div class="row-wrap" style="gap:6px;">
                 <button id="btn-khv-add-qd" class="btn btn-light btn-sm" type="button">+ Thêm cột QĐ</button>
@@ -1040,13 +997,13 @@
             <div class="grid grid-5">
               <div class="card" style="padding:10px 12px;"><div class="kpi-title">Số dòng Sổ QĐ</div><div id="khv-kpi-rows" class="kpi-val-sm tabular-nums">0</div><div class="kpi-sub">Theo nguồn vốn</div></div>
               <div class="card" style="padding:10px 12px;"><div class="kpi-title">Số cột QĐ</div><div id="khv-kpi-qds" class="kpi-val-sm tabular-nums">0</div><div class="kpi-sub">Quyết định giao/ĐC</div></div>
-              <div class="card card-teal" style="padding:10px 12px;"><div class="kpi-title text-teal">Tổng KHV năm (Trđ)</div><div id="khv-kpi-total" class="kpi-val-sm text-teal tabular-nums">0</div><div class="kpi-sub">Gồm cả PGD khớp mã</div></div>
-              <div class="card" style="padding:10px 12px;"><div class="kpi-title">KHV kéo dài giữ nguyên</div><div id="khv-kpi-kd" class="kpi-val-sm tabular-nums">0</div><div class="kpi-sub">Triệu đồng</div></div>
+              <div class="card card-teal" style="padding:10px 12px;"><div class="kpi-title text-teal">Tổng KHV năm (Trđ)</div><div id="khv-kpi-total" class="kpi-val-sm text-teal tabular-nums">0</div><div class="kpi-sub">Đang xem trên sổ</div></div>
+              <div class="card" style="padding:10px 12px;"><div class="kpi-title">KHV kéo dài (khv25)</div><div id="khv-kpi-kd" class="kpi-val-sm tabular-nums">0</div><div class="kpi-sub">Triệu đồng</div></div>
               <div class="card card-amber" style="padding:10px 12px;"><div class="kpi-title text-amber">Dòng chưa có mã DA</div><div id="khv-kpi-nocode" class="kpi-val-sm text-amber tabular-nums">0</div><div class="kpi-sub">Dùng gợi ý ghép mã</div></div>
             </div>
 
             <div>
-              <div class="text-muted" style="font-size:11px;font-weight:700;margin-bottom:5px;text-transform:uppercase;">Tổng hợp theo 7 nguồn vốn (bấm để lọc nhanh):</div>
+              <div class="text-muted" style="font-size:11px;font-weight:700;margin-bottom:5px;text-transform:uppercase;">Tổng hợp theo mã nguồn vốn (bấm để lọc nhanh):</div>
               <div id="khv-src-pills" class="src-pill-bar"></div>
             </div>
           </div>
@@ -1093,9 +1050,12 @@
                 <option value="43">Nguồn 43 (Cấp trên hỗ trợ)</option>
                 <option value="44">Nguồn 44 (Tiền sử dụng đất)</option>
                 <option value="45">Nguồn 45 (Xổ số kiến thiết)</option>
+                <option value="46">Nguồn 46 (TPCP xanh)</option>
                 <option value="49">Nguồn 49 (Dự phòng)</option>
                 <option value="53">Nguồn 53 (Vốn nước ngoài/ODA)</option>
                 <option value="54">Nguồn 54 (Vay lại)</option>
+                <option value="66">Nguồn 66 (TPCP xanh năm trước)</option>
+                <option value="69">Nguồn 69 (Dự phòng năm trước)</option>
               </select>
               <select id="khv-flt-inv" class="sel inp-sm" style="max-width:260px;">
                 <option value="ALL">Tất cả Chủ đầu tư</option>
@@ -1114,6 +1074,114 @@
                 <thead id="khv-ledger-thead"></thead>
                 <tbody id="khv-ledger-tbody"></tbody>
                 <tfoot id="khv-ledger-tfoot"></tfoot>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtab 3: Đối chiếu KHV, Chứng từ khác năm (DC/C205a) & Gợi ý ghép mã (chuyển từ Tab 4) -->
+        <div id="proc-panel-khv-audit" class="section-stack hidden">
+          <div class="grid grid-4">
+            <div class="card"><div class="kpi-title">Lỗi công thức Excel gốc</div><div id="audit-kpi-formula" class="kpi-val-sm text-emerald tabular-nums">0</div><div class="kpi-sub">Đã xử lý động</div></div>
+            <div class="card"><div class="kpi-title">Lỗi #DIV/0!</div><div id="audit-kpi-div0" class="kpi-val-sm text-emerald tabular-nums">0</div><div class="kpi-sub">Hiển thị "—" khi KHV = 0</div></div>
+            <div class="card"><div class="kpi-title">Chứng từ thiếu mã</div><div id="audit-kpi-missing" class="kpi-val-sm text-amber tabular-nums">0</div><div class="kpi-sub">Lọc theo Cấp NS (M=2)</div></div>
+            <div class="card"><div class="kpi-title">Cần kiểm tra thủ công</div><div id="rec-manual-count" class="kpi-val-sm text-rose tabular-nums">0</div><div class="kpi-sub">Chưa có dòng chứng từ</div></div>
+          </div>
+
+          <div class="card-flush card-rose">
+            <div class="card-head card-head-rose">
+              <div>
+                <strong>Cảnh báo KHV = 0 nhưng có thanh toán / Giảm trừ = 0</strong>
+                <div class="text-muted" style="font-size:11px;color:#881337;">Thường do chưa nạp hoặc chưa gắn <strong>KHV kéo dài (khvkd)</strong> — có thể nạp file <code>khvkd</code> ở Subtab 1 hoặc bổ sung ở Subtab 2.</div>
+              </div>
+              <span id="rec-zero-badge">0 mục</span>
+            </div>
+            <div class="table-wrap-sm">
+              <table class="data-table">
+                <thead><tr><th>Loại</th><th>Đơn vị GN</th><th>Tên dự án</th><th>Mã DA</th><th>Chủ đầu tư</th><th class="num">Tổng KHV</th><th class="num">Tổng TT</th><th>Diễn giải</th></tr></thead>
+                <tbody id="rec-zero-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="rec-cross-card" class="card-flush card-indigo">
+            <div class="card-head" style="background:#eef2ff;color:#312e81;">
+              <div>
+                <strong>Chứng từ khác năm KHV cần chốt logic (DC điều chỉnh / C205a nộp trả)</strong>
+                <div class="text-muted" style="font-size:11px;color:#3730a3;">Chọn đầu mục đơn vị bên dưới để lọc từng đơn vị. Với mỗi chứng từ, chọn <strong>Ghi nhận vào Năm nay</strong> / <strong>Ghi nhận vào KHV kéo dài</strong> hoặc <strong>Bỏ qua (sai sót)</strong> rồi bấm Lưu.</div>
+              </div>
+              <div class="row-wrap" style="gap:6px;">
+                <span id="rec-cross-badge" class="pill pill-indigo">0 nhóm</span>
+                <button id="btn-save-cross-year" class="btn btn-indigo btn-sm" type="button">💾 Lưu &amp; Áp dụng quyết định</button>
+              </div>
+            </div>
+            <div id="rec-cross-unit-pills" class="row-wrap" style="padding:10px 14px;background:#f8fafc;border-bottom:1px solid #e2e8f0;gap:6px;"></div>
+            <div class="table-wrap-sm" style="max-height:420px;">
+              <table class="data-table">
+                <thead><tr><th class="center">Loại</th><th class="center">Đơn vị GN</th><th class="center">Năm gốc</th><th>Mã DA</th><th>Tên dự án</th><th class="center">Nguồn</th><th class="num">Số tiền</th><th style="min-width:170px;">Quyết định xử lý</th><th style="min-width:150px;">Ghi chú</th></tr></thead>
+                <tbody id="rec-cross-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card-flush">
+            <div class="card-head"><strong>Gợi ý ghép Tên ↔ Mã dự án &amp; Mã cha–con</strong><span id="rec-suggest-badge" class="pill pill-teal">0 gợi ý</span></div>
+            <div class="table-wrap-sm">
+              <table class="data-table">
+                <thead><tr><th>Loại</th><th>Tên dự án trên KHV</th><th>Mã hiện tại</th><th>Mã gợi ý</th><th class="center">Độ khớp</th><th style="min-width:190px;">Ghi chú (lưu xem lại)</th><th class="num">Hành động</th></tr></thead>
+                <tbody id="rec-suggest-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card-flush card-amber">
+            <div class="card-head card-head-amber">
+              <strong>Bổ sung thanh toán &amp; ghi chú thủ công (Cá nhân)</strong>
+              <input id="rec-manual-search" type="text" placeholder="Lọc tên / mã / CĐT..." class="inp inp-sm" style="width:210px;" />
+            </div>
+            <div class="table-wrap-sm">
+              <table class="data-table">
+                <thead><tr><th>Dự án</th><th>Mã DA</th><th class="num">Tổng KHV</th><th class="num">TT hiện có</th><th class="num">Bổ sung TT (<span class="unit-lbl">Triệu đồng</span>)</th><th>Ghi chú</th></tr></thead>
+                <tbody id="rec-manual-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtab 4: Quản lý Danh mục Chủ đầu tư, Tên rút gọn & Gợi ý gộp trùng -->
+        <div id="proc-panel-investors" class="section-stack hidden">
+          <div class="card card-teal section-stack" style="gap:10px;">
+            <div class="row-between">
+              <div>
+                <strong>Thêm mới Chủ đầu tư &amp; Cấu hình tên rút gọn</strong>
+                <div class="text-muted" style="font-size:11.5px;">Chủ đầu tư mới sẽ xuất hiện ngay trong danh sách chọn khi thêm/sửa dự án ở Sổ QĐ KHV. Tên rút gọn được dùng trên Heatmap và biểu đồ (rê chuột vẫn hiện tên đầy đủ).</div>
+              </div>
+              <button id="btn-inv-save-catalog" class="btn btn-teal btn-sm" type="button">💾 Lưu tên rút gọn</button>
+            </div>
+            <div class="grid grid-3" style="align-items:end;background:#f8fafc;padding:10px;border-radius:10px;border:1px solid #e2e8f0;">
+              <div><label class="field-lbl">Tên Chủ đầu tư đầy đủ</label><input id="inv-new-full" type="text" placeholder="Vd: Ban QLDA ĐTXD khu vực..." class="inp inp-sm" style="width:100%;" /></div>
+              <div><label class="field-lbl">Tên rút gọn (hiển thị biểu đồ / Heatmap)</label><input id="inv-new-short" type="text" placeholder="Vd: BQLDA khu vực..." class="inp inp-sm" style="width:100%;" /></div>
+              <div><button id="btn-inv-add-new" class="btn btn-indigo" type="button" style="width:100%;">+ Thêm Chủ đầu tư mới</button></div>
+            </div>
+          </div>
+
+          <div id="inv-dup-card" class="card-flush card-amber">
+            <div class="card-head card-head-amber">
+              <strong>🔗 Gợi ý gộp tên Chủ đầu tư trùng nhau / gần giống nhau</strong>
+              <span id="inv-dup-badge" class="pill pill-amber">0 gợi ý</span>
+            </div>
+            <div id="inv-dup-body" style="padding:10px 14px;"></div>
+          </div>
+
+          <div class="card-flush">
+            <div class="card-head">
+              <strong>Danh mục Chủ đầu tư hiện có (<span id="inv-cat-count">0</span> CĐT — tách biệt hoàn toàn khỏi Đơn vị giải ngân)</strong>
+              <input id="inv-cat-search" type="text" placeholder="Tìm Chủ đầu tư..." class="inp inp-sm" style="width:220px;" />
+            </div>
+            <div class="table-wrap-sm" style="max-height:420px;">
+              <table class="data-table">
+                <thead><tr><th class="center" style="width:40px;">TT</th><th>Tên Chủ đầu tư đầy đủ</th><th style="min-width:220px;">Tên rút gọn (Heatmap / Biểu đồ)</th><th class="center">Số DA</th><th class="num">Tổng KHV</th></tr></thead>
+                <tbody id="inv-cat-tbody"></tbody>
               </table>
             </div>
           </div>

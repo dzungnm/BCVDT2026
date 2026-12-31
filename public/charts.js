@@ -234,7 +234,7 @@ export const BCVDTCharts = {
     });
   },
 
-  drawDonut(canvas, items, centerLabel = '', unitLabel = '', onSliceClick = null, highlightKey = '') {
+  drawDonut(canvas, items, centerLabel = '', unitLabel = '', onSliceClick = null, highlightKey = '', centerSubText = '') {
     const p = this._prep(canvas);
     if (!p) return;
     const { ctx, w, h } = p;
@@ -293,11 +293,12 @@ export const BCVDTCharts = {
     ctx.fillStyle = '#0f172a';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = '700 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    ctx.font = '700 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
     ctx.fillText(centerLabel || `${positive.length} nguồn`, cx, cy - 8);
-    ctx.fillStyle = activeItem ? activeItem.color : '#64748b';
-    ctx.font = activeItem ? '700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif' : '10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
-    ctx.fillText(activeItem ? `${((activeItem.val / total) * 100).toFixed(1)}%` : '100%', cx, cy + 9);
+    ctx.fillStyle = centerSubText ? '#0f766e' : (activeItem ? activeItem.color : '#64748b');
+    ctx.font = (centerSubText || activeItem) ? '700 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif' : '10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif';
+    const subTxt = centerSubText || (activeItem ? `${((activeItem.val / total) * 100).toFixed(1)}%` : '100%');
+    ctx.fillText(subTxt, cx, cy + 9);
   },
 
   drawLine(canvas, labels, pcts, targetPct = 95) {
