@@ -120,6 +120,11 @@ const DOCS_META = {
     url: '/docs/nd347-tthc-kbnn.html',
     label: 'NĐ 347/2025/NĐ-CP · TTHC lĩnh vực KBNN',
   },
+  cv3545: {
+    frameId: 'docs-frame-cv3545',
+    url: '/docs/cv3545-2888-ke-toan-kbnn.html',
+    label: 'CV 3545 & 2888/KBNN-KTNN · Chế độ kế toán NSNN',
+  },
 };
 function canAccessTab(tabId) {
   const u = state.user;

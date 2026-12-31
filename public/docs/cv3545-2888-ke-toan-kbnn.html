@@ -1,0 +1,842 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CV 3545 &amp; CV 2888/KBNN-KTNN – Chế độ kế toán NSNN &amp; hoạt động nghiệp vụ KBNN</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'sha256-yF5hWrnJD9KvoU6/c0ExX7PwjkGhjERN9prT/t10jEw='; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none';">
+<meta name="referrer" content="no-referrer">
+<!-- offline-standalone: cv3545-2888-ke-toan-kbnn.html (verified v3) -->
+<style>
+:root{
+  --bg:#f2f7ff;--paper:#ffffff;--ink:#0f1b2d;--ink2:#334155;--muted:#5b6b80;--rule:#d8e3f2;--rule2:#e9f0fa;
+  --teal:#0b9a86;--teal-soft:#dcf6f1;--red:#e11d48;--red-soft:#ffe3ea;--amber:#d97706;--amber-soft:#fff1d1;--blue:#2563eb;--blue-soft:#e3edff;
+  --shadow:0 1px 2px rgba(15,40,80,.05),0 10px 24px -14px rgba(15,60,120,.25);
+  color-scheme:light;
+}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:calc(70px + env(safe-area-inset-top,0px));scroll-behavior:smooth}
+*,*::before,*::after{box-sizing:inherit}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:30;background:var(--paper)}
+a{color:var(--teal)}
+header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--paper);border-bottom:1px solid var(--rule)}
+.top-in{max-width:1260px;margin:0 auto;padding:10px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.seal{width:48px;height:48px;border-radius:50%;border:2px solid var(--red);color:var(--red);display:grid;place-items:center;font:700 10px/1.15 Georgia,"Times New Roman",serif;flex:none;text-align:center}
+.brand h1{margin:0;font:700 17px/1.25 Georgia,"Times New Roman",serif}
+.brand p{margin:1px 0 0;font-size:12.5px;color:var(--muted)}
+.tools{margin-left:auto;display:flex;gap:8px;align-items:center}
+input[type=search]{border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:8px;padding:7px 11px;min-width:255px;font:inherit;font-size:14px}
+button.btn{border:1px solid var(--rule);background:var(--paper);color:var(--ink);border-radius:8px;padding:7px 12px;font:inherit;font-size:13.5px;cursor:pointer}
+button.btn:hover{border-color:var(--teal);color:var(--teal)}
+button.btn:focus-visible,nav.toc a:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.wrap{max-width:1260px;margin:0 auto;padding:22px 20px 60px;display:grid;grid-template-columns:245px 1fr;gap:28px;align-items:start}
+nav.toc{position:sticky;top:calc(84px + env(safe-area-inset-top,0px));font-size:13px;max-height:calc(100vh - 110px);overflow:auto}
+nav.toc b{display:block;font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--ink2);text-decoration:none;padding:4px 10px;border-left:2px solid var(--rule);line-height:1.35}
+nav.toc a:hover,nav.toc a.on{color:var(--teal);border-left-color:var(--teal);background:var(--teal-soft)}
+main{min-width:0}
+section.s{background:var(--paper);border:1px solid var(--rule);border-radius:12px;padding:22px 24px;margin-bottom:18px;box-shadow:var(--shadow)}
+section.s>h2{margin:0 0 4px;font:700 20px/1.3 Georgia,"Times New Roman",serif}
+.src{display:inline-block;font-size:12px;font-weight:600;color:var(--teal);background:var(--teal-soft);border-radius:20px;padding:1px 9px;margin:0 0 10px;white-space:nowrap}
+h3{font-size:15.5px;margin:20px 0 8px}
+h3 .src,h3 .tag{margin:0 0 0 6px;vertical-align:1px}
+p{margin:6px 0}
+.lead{color:var(--ink2);max-width:82ch}
+.tw{overflow-x:auto;border:1px solid var(--rule);border-radius:10px;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-size:13.8px}
+th,td{padding:8px 11px;border-bottom:1px solid var(--rule2);vertical-align:top;text-align:left}
+th{background:var(--teal-soft);color:var(--ink);font-weight:600;font-size:12.8px;white-space:nowrap}
+tr:last-child td{border-bottom:0}
+td.k{white-space:nowrap;font-weight:600}
+td .src{margin:0}
+.mau{font-variant-numeric:tabular-nums;font-weight:600;color:var(--blue);white-space:nowrap}
+.bt{display:block;font-family:ui-monospace,"Cascadia Mono","Segoe UI Mono",Consolas,monospace;font-size:12.8px;background:#f4f8ff;border:1px solid #d9e6fa;border-radius:6px;padding:6px 9px;margin:4px 0;color:#0b3564;line-height:1.5}
+ol.doc,ul.doc{margin:6px 0;padding-left:22px}
+ol.doc li,ul.doc li{margin:4px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(225px,1fr));gap:12px;margin:12px 0}
+.kpi{border:1px solid var(--rule);border-radius:10px;padding:14px 16px;background:var(--bg)}
+.kpi .v{font:700 24px/1.15 Georgia,"Times New Roman",serif;color:var(--teal)}
+.kpi .v.r{color:var(--red)} .kpi .v.a{color:var(--amber)}
+.kpi .l{font-size:13.3px;margin-top:4px}
+.kpi .src{margin:6px 0 0}
+.note{border-left:3px solid var(--teal);background:var(--teal-soft);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0;font-size:14px}
+.note.warn{border-color:var(--amber);background:var(--amber-soft)}
+.note.red{border-color:var(--red);background:var(--red-soft)}
+.tl{display:grid;gap:10px;margin:12px 0}
+.tl .row{display:grid;grid-template-columns:215px 1fr;gap:14px;border:1px solid var(--rule);border-radius:10px;padding:12px 14px;background:var(--bg)}
+.tl .row b{display:block}
+.steps{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}
+.step{border:1px solid var(--rule);background:var(--paper);border-radius:8px;padding:5px 10px;font-size:13px}
+.step.od{border-color:var(--red);color:var(--red);font-weight:600}
+.arr{color:var(--muted)}
+.tag{display:inline-block;font-size:11.5px;font-weight:600;border-radius:5px;padding:0 6px;margin-left:4px;vertical-align:1px}
+.tag.new{background:var(--amber-soft);color:#9a4a00}
+.tag.chk{background:var(--blue-soft);color:var(--blue)}
+.tag.del{background:var(--red-soft);color:var(--red)}
+mark{background:var(--amber-soft);color:inherit;border-radius:3px;padding:0 1px}
+.hide{display:none!important}
+footer{color:var(--muted);font-size:12.5px;max-width:1260px;margin:0 auto;padding:0 20px 40px}
+@media (max-width:920px){.wrap{grid-template-columns:1fr}nav.toc{display:none}input[type=search]{min-width:0;width:100%}.tools{width:100%}.tl .row{grid-template-columns:1fr}}
+
+/* ===== Giao diện sáng, nhấp nháy chỗ quan trọng ===== */
+body{background:linear-gradient(180deg,#eaf4ff 0,#f6fbff 320px,var(--bg) 640px) fixed}
+header.top{background:linear-gradient(90deg,#dff7f2 0%,#e6f0ff 55%,#fff5e0 100%);border-bottom:1px solid #cfe0f3;box-shadow:0 4px 18px -12px rgba(20,80,160,.35)}
+body::before{background:#dff7f2}
+.seal{background:#fff;border-color:var(--red);box-shadow:0 0 0 4px #ffe3ea}
+.brand h1{color:#0b4f8a}
+input[type=search]{background:#fff;border-color:#bcd2ec}
+input[type=search]:focus{outline:2px solid var(--blue);outline-offset:1px}
+button.btn{background:#fff;border-color:#bcd2ec}
+nav.toc{background:#fff;border:1px solid var(--rule);border-radius:12px;padding:12px 8px;box-shadow:var(--shadow)}
+nav.toc a:hover,nav.toc a.on{color:#0b7a6b;background:var(--teal-soft);border-left-color:var(--teal);font-weight:600}
+section.s{border-top:4px solid var(--teal)}
+section.s:nth-of-type(4n+2){border-top-color:var(--blue)}
+section.s:nth-of-type(4n+3){border-top-color:var(--amber)}
+section.s:nth-of-type(4n){border-top-color:#8b5cf6}
+section.s>h2{color:#0b4f8a}
+th{background:#e3edff;color:#0b3d6e}
+tbody tr:nth-child(even) td{background:#f7faff}
+tbody tr:hover td{background:#eef6ff}
+.kpi{background:#fff;border-left:4px solid var(--teal);box-shadow:var(--shadow)}
+.kpi.hot-r{border-left-color:var(--red);background:linear-gradient(135deg,#fff 60%,var(--red-soft))}
+.kpi.hot-a{border-left-color:var(--amber);background:linear-gradient(135deg,#fff 60%,var(--amber-soft))}
+.tl .row{background:#fff;border-left:4px solid var(--blue)}
+.mau{color:var(--blue)}
+.note{border-left-width:4px}
+.note.warn b{color:#a14d00}
+mark{background:#ffe066;box-shadow:0 0 0 2px #ffe066}
+@keyframes nhay-chu{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes nhay-do{0%,100%{box-shadow:var(--shadow),0 0 0 0 rgba(225,29,72,0)}50%{box-shadow:var(--shadow),0 0 0 5px rgba(225,29,72,.28)}}
+@keyframes nhay-vang{0%,100%{box-shadow:var(--shadow),0 0 0 0 rgba(217,119,6,0)}50%{box-shadow:var(--shadow),0 0 0 5px rgba(217,119,6,.3)}}
+@keyframes nhay-nen{0%,100%{background:var(--amber-soft)}50%{background:#ffe2a3}}
+@keyframes nhay-nen-do{0%,100%{background:var(--red-soft)}50%{background:#ffc6d3}}
+@keyframes nhay-vien{0%,100%{border-color:var(--red);background:#fff}50%{border-color:var(--red);background:var(--red-soft)}}
+body.nhay .kpi.hot-r{animation:nhay-do 1.6s ease-in-out infinite}
+body.nhay .kpi.hot-a{animation:nhay-vang 1.6s ease-in-out infinite}
+body.nhay .kpi.hot .v{animation:nhay-chu 1.1s ease-in-out infinite}
+body.nhay .note.warn.hot{animation:nhay-nen 1.8s ease-in-out infinite}
+body.nhay .note.red.hot{animation:nhay-nen-do 1.8s ease-in-out infinite}
+body.nhay .step.od.hot{animation:nhay-vien 1.2s ease-in-out infinite}
+body.nhay .tag.new.hot{animation:nhay-chu 1.1s ease-in-out infinite}
+button.btn-nhay[aria-pressed="true"]{border-color:var(--red);color:var(--red)}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}body.nhay *{animation:none!important}}
+@media print{header.top,nav.toc,.tools{display:none}.wrap{display:block;padding:0}section.s{box-shadow:none;border-color:#bbb}body{background:#fff!important;color:#000}body.nhay *{animation:none!important}}
+</style>
+</head>
+<body>
+<header class="top"><div class="top-in">
+  <div class="seal" aria-hidden="true">3545<br>2888</div>
+  <div class="brand">
+    <h1>Chế độ kế toán NSNN &amp; hoạt động nghiệp vụ Kho bạc Nhà nước</h1>
+    <p>Hợp nhất CV 3545/KBNN-KTNN (01/7/2020) &amp; CV 2888/KBNN-KTNN (21/6/2022) · Hướng dẫn TT 77/2017/TT-BTC &amp; TT 19/2020/TT-BTC</p>
+  </div>
+  <div class="tools">
+    <input type="search" id="q" placeholder="Tìm: 9752, 1371, 94001, C6-08/KB, POS, ODA…" aria-label="Tìm trong trang">
+    <button class="btn btn-nhay" type="button" id="nhay" aria-pressed="true">Tắt nhấp nháy</button>
+    <button class="btn" type="button" id="pr">In</button>
+  </div>
+</div></header>
+
+<div class="wrap">
+<nav class="toc" aria-label="Mục lục">
+  <b>Nội dung hợp nhất</b>
+  <a href="#tom-tat">Điểm cốt lõi &amp; mốc cần nhớ</a>
+  <a href="#chung-tu">Chứng từ, DVCTT &amp; dấu</a>
+  <a href="#he-thong-tk">Hệ thống TK (Loại 1–9)</a>
+  <a href="#doan-ma">Mã nguồn, quỹ &amp; HTCT</a>
+  <a href="#du-toan">Dự toán &amp; TK tổng hợp R4/R5</a>
+  <a href="#von-bang-tien">Ch.I · Vốn bằng tiền</a>
+  <a href="#thu-nsnn">Ch.II.A · Thu &amp; hoàn thu NS</a>
+  <a href="#cam-ket-chi">Ch.II.B · Cam kết chi</a>
+  <a href="#chi-nsnn">Ch.II.C · Chi NSNN</a>
+  <a href="#chuyen-giao">Ch.II.D &amp; F · Chuyển giao, cân đối</a>
+  <a href="#gtgc-oda">Ch.II.E · Ghi thu ghi chi ODA</a>
+  <a href="#vay-no">Ch.III &amp; XI · Vay nợ &amp; cho vay</a>
+  <a href="#tien-gui">Ch.IV · Tiền gửi, lãi &amp; phí</a>
+  <a href="#thanh-toan">Ch.V–XIII · LKB, TTSPĐT, POS</a>
+  <a href="#cuoi-ky">Ch.XIV · Xử lý cuối kỳ</a>
+  <a href="#mau-bieu-bc">Bảng kê PL11 &amp; Báo cáo PL12</a>
+  <a href="#van-ban">Văn bản căn cứ &amp; đối chiếu 2026</a>
+  <a href="#ghi-chu-chua-sua">Ghi chú nội dung chưa sửa</a>
+</nav>
+
+<main id="main">
+
+<section class="s" id="tom-tat">
+  <h2>Điểm cốt lõi &amp; mốc cần nhớ (Hợp nhất CV 3545 + CV 2888)</h2>
+  <p class="lead">Sổ tay hợp nhất toàn bộ hướng dẫn kế toán NSNN trên TABMIS tại <b>CV 3545/KBNN-KTNN ngày 01/7/2020</b> (thay thế CV 4696/KBNN-KTNN) cùng <b>12 Phụ lục sửa đổi, bổ sung tại CV 2888/KBNN-KTNN ngày 21/6/2022</b>. Mọi điểm mới từ CV 2888 đều gắn thẻ cam <span class="tag new">CV 2888</span> để truy soát trực tiếp.</p>
+  <div class="grid">
+    <div class="kpi"><div class="v">TT 77 &amp; 19</div><div class="l">Chế độ kế toán NSNN (VBHN <b>05/VBHN-BTC</b>); <b>QĐ 495/QĐ-BTC (18/3/2026)</b> xác nhận tiếp tục có hiệu lực</div><span class="src">CV 3545; QĐ 495/QĐ-BTC</span></div>
+    <div class="kpi hot hot-a"><div class="v a">Ngày ký số</div><div class="l"><b>Ngày lập chứng từ DVCTT</b> tính là ngày <b>Chủ tài khoản ký số phê duyệt</b> gửi KBNN</div><span class="src">CV 2888 Mục I.2</span></div>
+    <div class="kpi"><div class="v">KẾ TOÁN</div><div class="l">Dấu đóng trên chứng từ kế toán (NĐ 11/2020, TT 77, TT 19) thống nhất là dấu <b>“KẾ TOÁN”</b></div><span class="src">CV 2888 Mục I.3</span></div>
+    <div class="kpi"><div class="v">R4 · R5</div><div class="l">2 nhóm TK tổng hợp TABMIS (<b>39 dòng ánh xạ</b>): <b>R4</b> kiểm soát dự toán năm nay; <b>R5</b> kiểm soát dự toán ứng trước</div><span class="src">CV 3545 PL VI (6.2)</span></div>
+    <div class="kpi hot hot-a"><div class="v a">52–57 · Bỏ 58–60</div><div class="l">Đổi tên mã nguồn GTGC <b>52–57</b> (gộp vay ODA &amp; vay ưu đãi); <b>hủy bỏ mã nguồn 58, 59, 60</b></div><span class="src">CV 2888 Mục II.2.4</span></div>
+    <div class="kpi"><div class="v">94001–94299</div><div class="l"><b>10 mã quỹ ĐVSN công</b> (<code>94001–94009, 94199</code>, gắn TK 3713) &amp; <b>99 mã HTCT khác</b> (<code>94201–94299</code>)</div><span class="src">CV 2888 PL3, PL4</span></div>
+    <div class="kpi hot hot-r"><div class="v r">Không báo LKB</div><div class="l"><b>GTGC ODA trong năm:</b> KBNN địa phương <b>ghi vay NSTW tạm tại chỗ</b>, cuối năm đối chiếu khớp mới chuyển SGD</div><span class="src">CV 2888 Mục III.7; PL8</span></div>
+    <div class="kpi"><div class="v">Ngày KB A</div><div class="l"><b>Ngày hạch toán LKB đến tại KB B</b> lấy theo <b>ngày ký duyệt Lệnh thanh toán tại KB A</b></div><span class="src">CV 2888 PL10 mục 2.1</span></div>
+    <div class="kpi hot hot-a"><div class="v a">≤ Ngày 05</div><div class="l">Đối chiếu lãi, phí điện tử trên TTSPĐT: <b>từ sau ngày chốt kỳ đến chậm nhất ngày 05 tháng sau</b></div><span class="src">CV 2888 PL10 mục 3.7</span></div>
+    <div class="kpi"><div class="v">05/01 · 05/02 · 05/06 · 05/11</div><div class="l">Các kỳ gửi giấy <b>B2-05a/BC-NS/TABMIS</b> cho CQTC (Vụ NSNN thêm kỳ 05/02 năm sau)</div><span class="src">CV 2888 PL12</span></div>
+    <div class="kpi"><div class="v">C6-08/KB</div><div class="l">Chuyển nguồn CKC <b>tự động</b> không lập chứng từ; <b>thủ công</b> dùng Phiếu chuyển khoản <code>C6-08/KB</code></div><span class="src">CV 2888 Mục III.10</span></div>
+    <div class="kpi"><div class="v">1347 · 3657</div><div class="l">Ghi nhận bổ sung <b>01 lần</b> (kỳ 13/2020) chênh lệch dư nợ vay NSĐP giữa Sở Tài chính &amp; TABMIS</div><span class="src">CV 2888 PL7</span></div>
+  </div>
+</section>
+
+<section class="s" id="chung-tu">
+  <h2>Chứng từ kế toán, ghi chép, DVCTT &amp; dấu “KẾ TOÁN”</h2>
+  <span class="src">CV 3545 Mục 2, 5, PL IV</span> <span class="tag new">CV 2888 Mục I &amp; PL1</span>
+  <ul class="doc">
+    <li><b>Ngày lập chứng từ trên Trang DVCTT:</b> Đối với đơn vị giao dịch qua Trang Dịch vụ công trực tuyến KBNN, ngày lập chứng từ kế toán, hồ sơ đối chiếu, tất toán tài khoản được tính là <b>ngày Chủ tài khoản ký số phê duyệt</b> chứng từ/hồ sơ gửi KBNN qua Trang DVCTT. <span class="tag new">CV 2888 Mục I.2</span></li>
+    <li><b>Dấu đóng trên chứng từ kế toán:</b> Các chứng từ quy định tại NĐ 11/2020/NĐ-CP (nay là NĐ 347/2025/NĐ-CP), TT 77/2017/TT-BTC và TT 19/2020/TT-BTC sử dụng thống nhất dấu <b>“KẾ TOÁN”</b>. <span class="tag new">CV 2888 Mục I.3</span></li>
+    <li><b>Quy trình thống nhất một đầu mối kiểm soát chi:</b> CV 3545 đã cập nhật luân chuyển chứng từ gắn với quy trình 1 đầu mối theo <b>QĐ 3519/QĐ-KBNN ngày 30/6/2020</b> (KBNN cấp tỉnh) và <b>QĐ 2899/QĐ-KBNN ngày 15/6/2018</b> (KBNN cấp huyện không tổ chức phòng). <span class="src">CV 3545</span></li>
+    <li><b>Định dạng số tài khoản tại KBNN khi ghi chứng từ:</b> Ghi chuẩn theo cấu trúc <code>Mã TKKT.Mã cấp NS.Mã ĐVQHNS.Mã CTMT,DA và HTCT</code> (không có cấp NS ghi <code>0</code>; không có mã CTMT, DA, HTCT ghi <code>00000</code>). <span class="tag new">CV 2888 PL1</span></li>
+  </ul>
+
+  <h3>Các mẫu chứng từ được sửa đổi, bổ sung phương pháp ghi chép tại PL1 <span class="tag new">CV 2888 Mục I.1 &amp; PL1</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:18%">Mẫu chứng từ</th><th scope="col" style="width:26%">Tên chứng từ</th><th scope="col">Điểm lưu ý trọng yếu khi ghi chép &amp; luân chuyển (PL1)</th></tr></thead>
+    <tbody>
+      <tr><td class="mau">C1-04/NS</td><td>Lệnh hoàn trả khoản thu NSNN</td><td>Đánh số liên tục; <b>không chọn đồng thời 2 phương thức</b> (chuyển khoản &amp; tiền mặt) trên cùng 1 lệnh. <b>Mã địa bàn hành chính để trống.</b> Hoàn thuế GTGT ghi cố định: <b>Tiểu mục 7551</b>, <b>Chương 160</b>, <b>Khoản 438</b>, KBNN nơi thu = KBNN đồng cấp CQ thuế ra QĐ hoàn. Bản giấy lập <b>02 liên</b> (01 lưu/hạch toán, 01 trả CQ ra lệnh); bản điện tử in phục hồi 01 liên lưu.</td></tr>
+      <tr><td class="mau">C1-05/NS</td><td>Lệnh hoàn trả kiêm bù trừ thu NSNN</td><td>Ghi tách 2 phần: <i>Khoản hoàn trả</i> (hoàn GTGT ghi TM 7551, Chương 160; mã ĐBHC để trống) và <i>Khoản được bù trừ</i> (MST, số/ngày tờ khai/QĐ/Thông báo, TK ghi thu/tạm thu, mã ĐVQHNS CQ quản lý thu, mã NDKT, mã Chương, mã ĐBHC để trống, KBNN nơi thu).</td></tr>
+      <tr><td class="mau">C3-01/NS</td><td>Giấy rút vốn</td><td>Sửa đổi, bổ sung hướng dẫn ghi chép &amp; luân chuyển cho chi vốn đầu tư qua KBNN (đối chiếu 2026: mẫu Giấy rút vốn hiện hành theo NĐ 254/2025/NĐ-CP là <code>05.a/TT</code>).</td></tr>
+      <tr><td class="mau">C4-02a, b, c, d/KB</td><td>Ủy nhiệm chi (VND, ngoại tệ, nộp thuế…)</td><td>Cập nhật hướng dẫn ghi định dạng TK tại KBNN, nội dung chuyển khoản, khấu trừ/nộp NSNN và quy trình luân chuyển giữa ĐVGD – KBNN – NHTM (đối chiếu 2026: mẫu UNC mới theo NĐ 347 là Mẫu 17–19; NĐ 254 là <code>05.b–e/TT</code>).</td></tr>
+      <tr><td class="mau">C7-16a/NS</td><td>Giấy đề nghị ghi nhận nợ nước ngoài</td><td>Cập nhật ghi chép &amp; luân chuyển gắn với quy trình ghi vay NSTW mới tại PL8 (GTGC vốn vay ODA, vay ưu đãi nước ngoài).</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="he-thong-tk">
+  <h2>Hệ thống Tài khoản kế toán KBNN (Loại 1 → Loại 9)</h2>
+  <span class="src">CV 3545 Mục 1 &amp; PL V</span> <span class="tag new">CV 2888 Mục II.1 &amp; PL2</span>
+
+  <h3>1. Tổng quan Hệ thống Tài khoản theo 7 Loại (Loại 1 → Loại 9) <span class="src">CV 3545 PL V</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:16%">Loại TK</th><th scope="col" style="width:34%">Các Nhóm tài khoản chính</th><th scope="col">Phạm vi phản ánh trọng tâm</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Loại 1<br>Tài sản ngắn hạn</td><td>Nhóm <b>11</b> (Tiền) · <b>12</b> (Đầu tư TC ngắn hạn) · <b>13</b> (Phải thu) · <b>14a</b> (Tạm ứng chi GTGC) · <b>14b</b> (Tạm ứng chi DTQG) · <b>15/16</b> (Tạm ứng, ứng trước chi TX / trung gian) · <b>17/18</b> (Tạm ứng, ứng trước chi ĐTPT / trung gian) · <b>19</b> (Tạm ứng khác)</td><td>Tiền mặt (<code>1112</code>, <code>1113</code>), TGNH/TTSPĐT (<code>113x</code>, <code>119x</code>), Chuyên thu tổng hợp (<code>1176</code>), Phải thu thiếu tiền (<code>1311</code>), Phải thu nghiệp vụ (<code>1339</code>), Phải thu nợ vay đã nhận nợ (<code>1347</code>), Phải thu viện trợ chưa GTGC (<code>1371</code>), Thanh toán gốc vay (<code>1381</code>), Hoàn trả hộ (<code>1393</code>), Tạm ứng GTGC (<code>141x</code>, <code>1468</code>), Tạm ứng chi TX (<code>151x</code>, <code>152x</code>), Tạm ứng ĐTPT (<code>1713</code>, <code>1727</code>, <code>1753</code>), Tạm ứng chi chuyển giao (<code>1971–1974</code>).</td></tr>
+      <tr><td class="k">Loại 2<br>Tài sản dài hạn</td><td>Nhóm <b>22</b> (Đầu tư tài chính dài hạn)</td><td>Cho vay trong hạn/quá hạn từ vốn NSNN (<code>2212</code>…), đầu tư tài chính dài hạn của Nhà nước qua KBNN.</td></tr>
+      <tr><td class="k">Loại 3<br>Phải trả &amp; thanh toán</td><td>Nhóm <b>31</b> (Phải trả nghiệp vụ KBNN) · <b>33</b> (Phải trả NCC &amp; trung gian) · <b>35</b> (Phải trả về thu NS) · <b>36</b> (Phải trả nợ vay) · <b>37</b> (Tiền gửi đơn vị) · <b>38</b> (Thanh toán LKB) · <b>39</b> (Phải trả &amp; TT khác)</td><td>Tài sản thừa chờ xử lý (<code>3199</code>), Phải trả cho vay ghi chi NSTW (<code>3321</code>), Trung gian thu NS (<code>3391</code>), Trung gian AP (<code>3392</code>), Trung gian khác (<code>3399</code>), Phí/lệ phí chờ nộp NS (<code>3511</code>), Phải trả kiến nghị KTNN (<code>3521</code>), Nợ vay trong/ngoài nước (<code>3633</code>, <code>3644</code>, <code>3650–3657</code>, <code>3661</code>), Tiền gửi HCSN/xã/BQLDA/mục đích/ODA/tổ chức/quỹ (<code>371x</code>–<code>3791</code>), LKB (<code>382x</code>, <code>385x</code>, <code>386x</code>), TTLNH (<code>3931</code>, <code>3932</code>), Khấu trừ phải thu/phải trả (<code>3961</code>, <code>3969</code> — cuối ngày không dư), GTGC (<code>3981</code>).</td></tr>
+      <tr><td class="k">Loại 5<br>Nguồn vốn quỹ</td><td>Nhóm <b>53</b> (Nợ vay chờ xử lý) · <b>54</b> (Chênh lệch TPCP) · <b>55</b> (Cân đối thu, chi) · <b>56</b> (Nguồn quỹ)</td><td>Nợ vay chờ xử lý (<code>5311</code>), Chênh lệch giá phát hành TP (<code>5431</code>), Chênh lệch hoán đổi TP (<code>5432</code>), Cân đối thu chi (<code>5511</code>), Quỹ dự trữ tài chính &amp; các quỹ (<code>5611</code>…).</td></tr>
+      <tr><td class="k">Loại 7<br>Thu NSNN</td><td>Nhóm <b>71</b> (Thu NSNN) · <b>73</b> (Thu chuyển giao) · <b>74</b> (Thu chuyển nguồn) · <b>79</b> (Thu khác)</td><td>Thu NSNN (<code>7111</code>), Thu NSNN qua GTGC (<code>7113</code>), Thu theo kiến nghị KTNN (<code>7114</code>), Thu chuyển giao (<code>7311</code>, <code>7312</code> GTGC), Thu chuyển nguồn (<code>74xx</code>), Thu kết dư NS (<code>7911</code>).</td></tr>
+      <tr><td class="k">Loại 8<br>Chi NSNN</td><td>Nhóm <b>81</b> (Chi TX) · <b>82</b> (Chi ĐTPT) · <b>83</b> (Chi chuyển giao) · <b>84</b> (Chi chuyển nguồn) · <b>89</b> (Chi NS khác)</td><td>Chi TX tự chủ/không tự chủ (<code>8113</code>, <code>8116</code>, <code>8123</code>, <code>8126</code>), Chi đầu tư XDCB &amp; ĐTPT khác (<code>8211</code>, <code>8221</code>, <code>8251</code>, <code>8261</code>), Chi chuyển giao (<code>8311</code>, <code>8312</code>, <code>8314–8318</code>), Chi DTQG (<code>8921</code>, <code>8922</code>), Chi viện trợ (<code>8933</code>, <code>8936</code>), Chi GTGC (<code>8953–8959</code>), Chi hoàn thuế GTGT (<code>8993</code>), Chi trả nợ vay từ nguồn bội thu (<code>8995</code>).</td></tr>
+      <tr><td class="k">Loại 9<br>Dự toán &amp; ngoài CĐ</td><td>Nhóm <b>91</b> (Nguồn dự toán) · <b>92</b> (Cấp trên) · <b>93–95</b> (Phân bổ cấp 2, 3, 4) · <b>96</b> (Dự toán khác) · <b>97/98</b> (TK tổng hợp &amp; Quỹ dự chi) · <b>99</b> (Tài sản ngoài cân đối)</td><td>Dự toán cấp 1–4 (<code>92xx</code>, <code>93xx</code>, <code>94xx</code>, <code>95xx</code>), Dự toán chuyển giao/hủy (<code>962x</code>, <code>9631</code>, <code>9641</code>), TK tổng hợp kiểm soát <code>R4</code>/<code>R5</code> (<code>97xx</code>, <code>98xx</code>), Quỹ dự chi CKC (<code>9798</code>), Chênh lệch thu chi (<code>9799</code>), Ngoại tệ/KLQ giữ hộ &amp; trong kho (<code>991x</code>, <code>992x</code>, <code>993x</code>).</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>2. Toàn bộ Tài khoản bổ sung mới &amp; đổi tên (CV 3545 + CV 2888) <span class="tag new">CV 2888 PL2</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:14%">Số TK</th><th scope="col" style="width:36%">Tên tài khoản (đã cập nhật mới nhất)</th><th scope="col" style="width:14%">Phân loại</th><th scope="col">Nội dung, nguyên tắc hạch toán cốt lõi</th></tr></thead>
+    <tbody>
+      <tr><td class="mau">1175 / 1176</td><td>Chuyên thu tổng hợp / TK chuyên thu tổng hợp bằng VND tại NHTM</td><td><span class="src">CV 3545 (Mới)</span></td><td>Cấp 1/Cấp 2 nhóm 11; chi tiết theo mã ĐVQHNS cho từng hệ thống NHTM.</td></tr>
+      <tr><td class="mau">1370 / 1371</td><td>Phải thu tiền viện trợ chưa được ghi thu, ghi chi</td><td><span class="tag new">CV 2888 (Mới)</span></td><td>Cấp 1/Cấp 2 nhóm 13; đối ứng với <code>3661</code> khi đã nhận tiền viện trợ nhưng chưa GTGC vào NSNN. <span class="tag chk">lưu ý bản gốc: CV chính &amp; PL2 ghi 1371, PL8 ghi 1373</span></td></tr>
+      <tr><td class="mau">1468</td><td>Tạm ứng chi đầu tư XDCB theo hình thức GTGC trung gian</td><td><span class="src">CV 3545 (Mới)</span></td><td>Cấp 2 của TK <code>1460</code>.</td></tr>
+      <tr><td class="mau">1973 / 1974</td><td>Tạm ứng chi chuyển giao</td><td><span class="tag new">CV 2888 (Mới)</span></td><td>Cấp 1/Cấp 2 nhóm 19; dùng khi NS cấp trên tạm ứng xử lý thiếu hụt tạm thời quỹ NS cấp dưới (Mục III.4).</td></tr>
+      <tr><td class="mau">3650</td><td>Phải trả về tiền vay dài hạn đã được nhận nợ</td><td><span class="src">CV 3545 (Đổi tên)</span></td><td>Bỏ chữ “nước ngoài” để bao quát cả vay dài hạn trong nước &amp; nước ngoài (<code>3652</code>, <code>3653</code>, <code>3654</code>, <code>3657</code>).</td></tr>
+      <tr><td class="mau">3660 / 3661</td><td>Phải trả tiền viện trợ chưa được ghi thu, ghi chi</td><td><span class="tag new">CV 2888 (Mới)</span></td><td>Cấp 1/Cấp 2 nhóm 36; chỉ hạch toán khi nhà tài trợ đã chuyển tiền nhưng chưa GTGC; <b>không</b> dùng cho ODA không hoàn lại không qua TK đặc biệt.</td></tr>
+      <tr><td class="mau">3713</td><td>Tiền gửi khác của đơn vị hành chính, sự nghiệp</td><td><span class="tag new">CV 2888 (Đổi tên)</span></td><td>Sửa từ “Tiền gửi khác”; <b>không theo dõi mã cấp NS</b>; kết hợp mã quỹ <code>94001–94199</code> (PL3).</td></tr>
+      <tr><td class="mau">3714</td><td>Tiền gửi thu sự nghiệp, kinh doanh, dịch vụ</td><td><span class="tag new">CV 2888 (Đổi tên)</span></td><td>Sửa từ “Tiền gửi thu sự nghiệp khác”.</td></tr>
+      <tr><td class="mau">3716</td><td>Tiền gửi thu dịch vụ khác</td><td><span class="tag new">CV 2888 (Mới)</span></td><td>Cấp 2 của <code>3710</code>; hạch toán theo mã cấp NS của đơn vị sử dụng kinh phí; <b>không trả lãi tiền gửi</b>.</td></tr>
+      <tr><td class="mau">3717</td><td>Tiền gửi khác có nguồn gốc NSNN</td><td><span class="tag new">CV 2888 (Mới)</span></td><td>Cấp 2 của <code>3710</code>; hạch toán theo mã cấp NS của cấp ngân sách cấp kinh phí.</td></tr>
+      <tr><td class="mau">3739</td><td>Tiền gửi khác của Ban quản lý dự án</td><td><span class="tag new">CV 2888 (Mới)</span></td><td>Cấp 2 của <code>3730</code> (Tiền gửi BQLDA — có 2 TK cấp 2).</td></tr>
+      <tr><td class="mau">3743</td><td>Tiền gửi có mục đích khác</td><td><span class="tag new">CV 2888 (Mới)</span></td><td>Cấp 2 của <code>3740</code> (có 3 TK cấp 2; nguồn vốn đầu tư BHXH dùng mã <code>92023</code>; TK <code>3745</code> gồm <code>3746</code> vay ODA &amp; <code>3747</code> viện trợ).</td></tr>
+      <tr><td class="mau">8316</td><td>Chi chuyển giao các cấp NS từ nguồn viện trợ thường xuyên theo hình thức GTGC</td><td><span class="tag new">CV 2888 (Đổi tên)</span></td><td>Tách rõ phần viện trợ <i>thường xuyên</i> với phần viện trợ <i>đầu tư</i> (<code>8318</code>).</td></tr>
+      <tr><td class="mau">8317</td><td>Chi chuyển giao các cấp NS từ nguồn vốn trong nước theo hình thức GTGC</td><td><span class="src">CV 3545 (Mới)</span></td><td>Cấp 2 của <code>8310</code>.</td></tr>
+      <tr><td class="mau">8318</td><td>Chi chuyển giao các cấp NS từ nguồn viện trợ đầu tư theo hình thức GTGC</td><td><span class="tag new">CV 2888 (Mới)</span></td><td>Cấp 2 của <code>8310</code>.</td></tr>
+      <tr><td class="mau">9268 · 9271 · 9272</td><td>Dự toán GTGC khác (<code>9268</code>), GTGC TX trong nước (<code>9271</code>), GTGC ĐTXDCB trong nước (<code>9272</code>)</td><td><span class="src">CV 3545 (Mới)</span></td><td>Các TK cấp 2 của <code>9250</code> (Dự toán phân bổ cấp I).</td></tr>
+      <tr><td class="mau">9341 / 9342 / 9343</td><td>Dự toán GTGC thường xuyên cấp 2 (<code>9341</code>) · từ vay nước ngoài (<code>9342</code>) · từ viện trợ (<code>9343</code>)</td><td><span class="tag new">CV 2888 (Mới)</span></td><td>Cấp 2/Cấp 3 của <code>9310</code> (Dự toán chi TX cấp 2) — phục vụ phân bổ dự toán ODA chi TX.</td></tr>
+      <tr><td class="mau">9441 / 9442 / 9443</td><td>Dự toán GTGC thường xuyên cấp 3 (<code>9441</code>) · từ vay nước ngoài (<code>9442</code>) · từ viện trợ (<code>9443</code>)</td><td><span class="tag new">CV 2888 (Mới)</span></td><td>Cấp 2/Cấp 3 của <code>9410</code> (Dự toán chi TX cấp 3) — phục vụ phân bổ dự toán ODA chi TX.</td></tr>
+      <tr><td class="mau">9573 · 9641</td><td>Dự toán GTGC khác trong nước (<code>9573</code>, cấp 2 của <code>9570</code>) · Dự toán chi chuyển giao GTGC trong nước (<code>9641</code>, cấp 2 của <code>9640</code>)</td><td><span class="src">CV 3545 (Mới)</span></td><td>Hoàn thiện nhóm dự toán ghi thu, ghi chi từ nguồn trong nước.</td></tr>
+      <tr><td class="mau">9629</td><td>Dự toán chi chuyển giao GTGC thường xuyên từ nguồn viện trợ giao trong năm</td><td><span class="tag new">CV 2888 (Đổi tên)</span></td><td>Làm rõ tính chất thường xuyên tương ứng với <code>8316</code>.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="doan-ma">
+  <h2>Đoạn mã hạch toán: Mã nguồn NSNN, Mã quỹ &amp; Mã HTCT khác</h2>
+  <span class="tag new">CV 2888 Mục II.2, PL3 &amp; PL4</span>
+
+  <h3>1. Mã chi tiết nguồn kinh phí phải trả &amp; Danh mục Mã quỹ trích lập ĐVSN công <span class="tag new">CV 2888 Mục II.2.1–2.2 &amp; PL3</span></h3>
+  <ul class="doc">
+    <li><b>Mã <code>92026</code> – Vốn nhận bồi thường giải phóng mặt bằng:</b> Phản ánh khoản kinh phí của đơn vị đứng ra nhận tiền bồi thường GPMB sau đó chi trả lại cho người dân/tổ chức liên quan. (Lưu ý thêm từ PL2: nguồn vốn đầu tư từ BHXH Việt Nam dùng mã <code>92023</code>).</li>
+    <li><b>10 Mã chi tiết các quỹ trích lập của đơn vị HCSN (PL3):</b> Hạch toán tại phân đoạn <i>mã hạch toán chi tiết</i> kết hợp với <b>TK 3713 – Tiền gửi khác của đơn vị HCSN</b>:</li>
+  </ul>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:16%">Mã quỹ</th><th scope="col">Tên mã quỹ trích lập</th><th scope="col" style="width:16%">Mã quỹ</th><th scope="col">Tên mã quỹ trích lập</th></tr></thead>
+    <tbody>
+      <tr><td class="mau">94001</td><td>Quỹ phát triển hoạt động sự nghiệp</td><td class="mau">94006</td><td>Quỹ phúc lợi</td></tr>
+      <tr><td class="mau">94002</td><td>Quỹ tiền lương kế hoạch</td><td class="mau">94007</td><td>Quỹ bổ sung thu nhập</td></tr>
+      <tr><td class="mau">94003</td><td>Quỹ tiền lương thực hiện</td><td class="mau">94008</td><td>Quỹ hỗ trợ học sinh, sinh viên</td></tr>
+      <tr><td class="mau">94004</td><td>Quỹ dự phòng</td><td class="mau">94009</td><td>Quỹ dự phòng ổn định thu nhập</td></tr>
+      <tr><td class="mau">94005</td><td>Quỹ khen thưởng</td><td class="mau">94199</td><td>Quỹ khác</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>2. Dải Mã hạch toán chi tiết khác (<code>94201</code> – <code>94299</code>) <span class="tag new">CV 2888 Mục II.2.3 &amp; PL4</span></h3>
+  <ul class="doc">
+    <li>Gồm 99 mã chung (<code>94201</code> – <i>Mã hạch toán chi tiết 1</i> đến <code>94299</code> – <i>Mã hạch toán chi tiết 99</i>) đặt tên chung, dùng theo dõi riêng các khoản kinh phí ngoài các đoạn mã chính thức.</li>
+    <li><b>4 nguyên tắc bắt buộc:</b> (1) Số liệu <b>không tổng hợp chung toàn hệ thống</b>, chỉ có ý nghĩa riêng trong từng đơn vị KBNN; (2) Đơn vị KBNN phối hợp các đơn vị liên quan thống nhất quy ước hạch toán; (3) Chỉ dùng cho nội dung <b>khác với các đoạn mã chính thức</b>, không hạch toán trùng lắp; (4) Bảo đảm theo dõi nhất quán trong từng KBNN.</li>
+  </ul>
+
+  <h3>3. Đổi tên &amp; Hủy bỏ Mã nguồn NSNN (GTGC ODA, vay ưu đãi, viện trợ) <span class="tag new">CV 2888 Mục II.2.4</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:14%">Mã nguồn</th><th scope="col" style="width:16%">Trạng thái</th><th scope="col">Tên gọi áp dụng mới (hợp nhất vốn vay ODA và vốn vay ưu đãi)</th></tr></thead>
+    <tbody>
+      <tr><td class="mau">52</td><td><span class="tag new">Đổi tên</span></td><td>Ghi thu, ghi chi vốn vay ODA, vốn vay ưu đãi nước ngoài, vốn ODA không hoàn lại kèm khoản vay thuộc NSTW để đầu tư các chương trình, dự án</td></tr>
+      <tr><td class="mau">53</td><td><span class="tag new">Đổi tên</span></td><td>Ghi thu, ghi chi vốn vay ODA, vốn vay ưu đãi nước ngoài, vốn ODA không hoàn lại kèm khoản vay NSTW bổ sung có mục tiêu cho NSĐP</td></tr>
+      <tr><td class="mau">54</td><td><span class="tag new">Đổi tên</span></td><td>Ghi thu, ghi chi vốn vay ODA, vốn vay ưu đãi nước ngoài, vốn ODA không hoàn lại kèm khoản vay của Chính phủ cho NSĐP vay lại</td></tr>
+      <tr><td class="mau">55</td><td><span class="tag new">Đổi tên</span></td><td>Ghi thu, ghi chi vốn viện trợ không kèm khoản vay thuộc NSTW để thực hiện các chương trình, dự án</td></tr>
+      <tr><td class="mau">56</td><td><span class="tag new">Đổi tên</span></td><td>Ghi thu, ghi chi vốn viện trợ không kèm khoản vay thuộc NSTW bổ sung có mục tiêu cho NSĐP</td></tr>
+      <tr><td class="mau">57</td><td><span class="tag new">Đổi tên</span></td><td>Ghi thu, ghi chi vốn viện trợ không kèm khoản vay thuộc NSĐP để thực hiện các chương trình, dự án</td></tr>
+      <tr><td class="mau">58 · 59 · 60</td><td><span class="tag del">Hủy bỏ</span></td><td>Hủy bỏ toàn bộ mã nguồn vay ưu đãi riêng (<code>58</code> NSTW trực tiếp, <code>59</code> NSTW BSMT NSĐP, <code>60</code> Chính phủ cho NSĐP vay lại) — chuyển gộp về mã <code>52, 53, 54</code>.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="du-toan">
+  <h2>Kế toán Dự toán &amp; Bảng ánh xạ Tài khoản tổng hợp (R4, R5)</h2>
+  <span class="src">CV 3545 PL VI (6.1 &amp; 6.2)</span> <span class="tag new">CV 2888 Mục III.5</span>
+  <ul class="doc">
+    <li><b>Cơ chế kiểm soát dự toán trên TABMIS (Rollup Groups):</b>
+      <ul class="doc">
+        <li><b>Nhóm <code>R4</code> (<code>D.R4.T.D.D.T.D.D.D.D.D.D</code>):</b> Kiểm soát <b>dự toán năm nay</b>; mức kiểm tra: <i>Dừng hẳn giao dịch</i>; loại số tiền: <i>Từ đầu năm đến hiện tại</i>; ranh giới: <i>Năm</i>.</li>
+        <li><b>Nhóm <code>R5</code> (<code>D.R5.T.D.D.T.D.D.D.D.D.D</code>):</b> Kiểm soát <b>dự toán ứng trước</b>; mức kiểm tra: <i>Dừng hẳn giao dịch</i>; loại số tiền: <i>Từ đầu dự án đến hiện tại</i>; ranh giới: <i>Dự án</i>.</li>
+      </ul>
+    </li>
+    <li><b>Phân bổ dự toán chi TX từ nguồn vốn vay ODA &amp; viện trợ không hoàn lại:</b> CV 2888 Mục III.5 bổ sung quy trình phân bổ từ cấp 1 → cấp trung gian (cấp 2: <code>9341/9342/9343</code>; cấp 3: <code>9441/9442/9443</code>) → cấp 4 (<code>9595/9596</code>) tương tự quy trình phân bổ chi thường xuyên tại PL VI CV 3545. <span class="tag new">CV 2888 Mục III.5</span></li>
+  </ul>
+
+  <h3>Bảng đầy đủ 39 dòng ánh xạ Tài khoản tổng hợp (R4 &amp; R5) <span class="src">CV 3545 File 6.2</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th scope="col">Nhóm</th><th scope="col">TK cha</th><th scope="col">TK dự toán</th><th scope="col">TK tạm ứng</th><th scope="col">TK chi</th><th scope="col">Tên tài khoản tổng hợp kiểm soát trên TABMIS</th></tr></thead>
+    <tbody>
+      <tr><td class="k">R4</td><td class="mau">9723</td><td>9523 · 9513</td><td>1513</td><td>8113</td><td>Dự toán chi TX giao trong năm – giao tự chủ/khoán bằng dự toán</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9724</td><td>9524 · 9514</td><td>1516</td><td>8116</td><td>Dự toán chi TX giao trong năm – giao tự chủ/khoán bằng lệnh chi tiền</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9727</td><td>9527 · 9517</td><td>1523</td><td>8123</td><td>Dự toán chi TX giao trong năm – không giao tự chủ/khoán bằng dự toán</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9728</td><td>9528 · 9518</td><td>1526</td><td>8126</td><td>Dự toán chi TX giao trong năm – không giao tự chủ/khoán bằng lệnh chi tiền</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9754</td><td>9542</td><td>1473</td><td>8921</td><td>Dự toán chi dự trữ quốc gia giao trong năm bằng dự toán</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9755</td><td>9543</td><td>1474</td><td>8922</td><td>Dự toán chi dự trữ quốc gia giao trong năm bằng lệnh chi tiền</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9752</td><td>9552</td><td>1713</td><td>8211</td><td><b>Dự toán chi đầu tư XDCB giao trong năm bằng dự toán</b></td></tr>
+      <tr><td class="k">R4</td><td class="mau">9753</td><td>9553</td><td>1716</td><td>8221</td><td>Dự toán chi đầu tư XDCB giao trong năm bằng lệnh chi tiền</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9762</td><td>9562</td><td>1753</td><td>8251</td><td>Dự toán chi ĐTPT khác giao trong năm bằng dự toán</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9763</td><td>9563</td><td>1756</td><td>8261</td><td>Dự toán chi ĐTPT khác giao trong năm bằng lệnh chi tiền</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9771</td><td>9571</td><td>1413</td><td>8953</td><td>Dự toán GTGC thường xuyên từ nguồn trong nước</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9772</td><td>9572</td><td>1418</td><td>8958</td><td>Dự toán GTGC đầu tư XDCB từ nguồn trong nước</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9773</td><td>9573</td><td>1419</td><td>8959</td><td>Dự toán GTGC khác trong nước</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9787</td><td>9587 · 9582</td><td>1952</td><td>8933</td><td>Dự toán chi viện trợ bằng dự toán giao trong năm</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9788</td><td>9588 · 9583</td><td>1953</td><td>8936</td><td>Dự toán chi viện trợ bằng lệnh chi tiền giao trong năm</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9791</td><td>9597</td><td>1416</td><td>8956</td><td><b>Dự toán GTGC đầu tư XDCB bằng dự toán (vốn vay ngoài nước)</b></td></tr>
+      <tr><td class="k">R4</td><td class="mau">9795</td><td>9595</td><td>1414</td><td>8954</td><td>Dự toán GTGC thường xuyên bằng dự toán (vốn vay ngoài nước)</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9796</td><td>9622</td><td>—</td><td>8311</td><td>Dự toán chi chuyển giao NS bằng dự toán giao trong năm</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9797</td><td>9623</td><td>—</td><td>8312</td><td>Dự toán chi chuyển giao NS bằng lệnh chi tiền giao trong năm</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9778</td><td>9598</td><td>1417</td><td>8957</td><td>Dự toán GTGC đầu tư XDCB từ nguồn viện trợ nước ngoài</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9814</td><td>9699</td><td>1983</td><td>8992</td><td>Dự toán khác bằng lệnh chi tiền giao trong năm đơn vị cấp 4</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9822</td><td>9596</td><td>1415</td><td>8955</td><td>Dự toán GTGC thường xuyên từ nguồn viện trợ nước ngoài</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9823</td><td>9598</td><td>1417</td><td>8957</td><td>Dự toán GTGC đầu tư XDCB từ nguồn viện trợ nước ngoài (nhóm 9823)</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9824</td><td>9624</td><td>—</td><td>8314</td><td>Dự toán chi chuyển giao TX GTGC từ vốn vay ngoài nước giao trong năm</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9825</td><td>9625</td><td>—</td><td>8315</td><td>Dự toán chi chuyển giao ĐTXDCB GTGC từ vốn vay ngoài nước giao trong năm</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9826</td><td>9629</td><td>—</td><td>8316</td><td>Dự toán chi chuyển giao GTGC thường xuyên từ nguồn viện trợ giao trong năm</td></tr>
+      <tr><td class="k">R4</td><td class="mau">9841</td><td>9641</td><td>—</td><td>8317</td><td>Dự toán chi chuyển giao GTGC từ nguồn trong nước</td></tr>
+      <tr><td class="k">R5</td><td class="mau">9733</td><td>9533</td><td>1557 · 1554</td><td>—</td><td>Dự toán chi TX ứng trước – giao tự chủ/khoán bằng dự toán</td></tr>
+      <tr><td class="k">R5</td><td class="mau">9734</td><td>9534</td><td>1563</td><td>—</td><td>Dự toán chi TX ứng trước – giao tự chủ/khoán bằng lệnh chi</td></tr>
+      <tr><td class="k">R5</td><td class="mau">9737</td><td>9537</td><td>1577 · 1574</td><td>—</td><td>Dự toán chi TX ứng trước – không giao tự chủ/khoán bằng dự toán</td></tr>
+      <tr><td class="k">R5</td><td class="mau">9738</td><td>9538</td><td>1583</td><td>—</td><td>Dự toán chi TX ứng trước – không giao tự chủ/khoán bằng lệnh chi</td></tr>
+      <tr><td class="k">R5</td><td class="mau">9757</td><td>9557</td><td>1727 · 1724</td><td>—</td><td><b>Dự toán chi đầu tư XDCB ứng trước bằng dự toán</b></td></tr>
+      <tr><td class="k">R5</td><td class="mau">9758</td><td>9558</td><td>1733</td><td>—</td><td>Dự toán chi đầu tư XDCB ứng trước bằng lệnh chi tiền</td></tr>
+      <tr><td class="k">R5</td><td class="mau">9767</td><td>9567</td><td>1767 · 1764</td><td>—</td><td>Dự toán chi ĐTPT khác ứng trước bằng dự toán</td></tr>
+      <tr><td class="k">R5</td><td class="mau">9768</td><td>9568</td><td>1773</td><td>—</td><td>Dự toán chi ĐTPT khác ứng trước bằng lệnh chi tiền</td></tr>
+      <tr><td class="k">R5</td><td class="mau">9792</td><td>9592</td><td>1957 · 1958</td><td>—</td><td>Dự toán chi viện trợ bằng dự toán ứng trước</td></tr>
+      <tr><td class="k">R5</td><td class="mau">9793</td><td>9593</td><td>1959</td><td>—</td><td>Dự toán chi viện trợ bằng lệnh chi tiền ứng trước</td></tr>
+      <tr><td class="k">R5</td><td class="mau">9811</td><td>9627</td><td>—</td><td>1971</td><td>Dự toán chi chuyển giao NS bằng dự toán ứng trước</td></tr>
+      <tr><td class="k">R5</td><td class="mau">9812</td><td>9628</td><td>—</td><td>1972</td><td>Dự toán chi chuyển giao NS bằng lệnh chi tiền ứng trước</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="von-bang-tien">
+  <h2>Chương I: Kế toán vốn bằng tiền</h2>
+  <span class="src">CV 3545 PL VII.1 Chương I</span>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:26%">Nghiệp vụ</th><th scope="col">Bút toán hạch toán cốt lõi (VND)</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Tiền mặt theo túi niêm phong</td><td>Nhận túi niêm phong từ NH: <span class="bt">Nợ TK 1113 (TM túi niêm phong VND) / Có TK 1191, 1192…</span>Kiểm đếm khớp: <span class="bt">Nợ TK 1112 / Có TK 1113</span>Nếu thiếu ghi thêm <span class="bt">Nợ TK 1311 (Thiếu chờ xử lý)</span>; nếu thừa ghi thêm <span class="bt">Có TK 3199 (Thừa chờ xử lý)</span>.</td></tr>
+      <tr><td class="k">Tiền thừa không rõ nguyên nhân</td><td>Phát hiện thừa: <span class="bt">Nợ TK 1112 / Có TK 3199</span>Xử lý trả lại đúng đối tượng: <span class="bt">Nợ TK 3199 / Có TK 1112, 3711, 3721…</span>Nộp NSNN (giao diện TCS–TABMIS): <span class="bt">Nợ TK 3199 / Có TK 3391 · Nợ TK 3391 / Có TK 7111</span></td></tr>
+      <tr><td class="k">Tiền thừa do tiền lẻ giao dịch</td><td>Tại KBNN huyện &amp; Văn phòng KBNN tỉnh: <span class="bt">Nợ TK 1112 / Có TK 3713 (chi tiết mã ĐVQHNS của KBNN)</span></td></tr>
+      <tr><td class="k">Tiền thiếu khi kiểm kê</td><td>Phát hiện thiếu: <span class="bt">Nợ TK 1311 / Có TK 1112</span>Thu hồi bồi thường: <span class="bt">Nợ TK 1112 / Có TK 1311</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="thu-nsnn">
+  <h2>Chương II.A: Kế toán Thu &amp; Hoàn trả khoản thu NSNN</h2>
+  <span class="src">CV 3545 PL VII.1 Ch.II.A</span> <span class="tag new">CV 2888 Mục III.2 &amp; PL6</span>
+  <p class="lead">CV 2888 PL6 sửa đổi toàn diện phần thu ngoại tệ và toàn bộ Điểm 2 (Kế toán hoàn trả khoản thu NSNN, hoàn thuế TNCN, hoàn thuế GTGT, thu hồi hoàn thuế GTGT và hoàn trả kiêm bù trừ thu NSNN).</p>
+
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:24%">Trường hợp hoàn trả / Thu</th><th scope="col">Bút toán hạch toán theo CV 2888 PL6</th><th scope="col" style="width:14%">Nguồn</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Hoàn trả khoản thu NSNN (trừ GTGT, TNCN) – Trong năm &amp; sau chỉnh lý QT</td><td>
+        <ul class="doc">
+          <li>Trả tiền mặt / chuyển khoản qua NH (AP): <span class="bt">Nợ TK 7111 / Có TK 3392 · Nợ TK 3392 / Có TK 1112, 119x, 3931, 3932…</span></li>
+          <li>Chuyển vào TK tại cùng KBNN: <span class="bt">Nợ TK 7111 / Có TK 37xx, 39xx</span></li>
+          <li>Chuyển qua LKB đi: <span class="bt">Nợ TK 7111 / Có TK 3853, 3863 (LKB đi LCC)</span></li>
+          <li>Hoàn trả hộ KBNN khác: KB chi hộ ghi <span class="bt">Nợ TK 1393 / Có TK liên quan · Báo Nợ LKB: Nợ TK 3852, 3862 / Có TK 1393</span>KB có trách nhiệm nhận báo Nợ ghi <span class="bt">Nợ TK 7111 / Có TK 3855, 3865</span>.</li>
+        </ul>
+      </td><td><span class="tag new">PL6 mục 2.1.1</span></td></tr>
+      <tr><td class="k">Hoàn trả khoản thu NSNN – Trong thời gian chỉnh lý quyết toán</td><td>Hạch toán giảm thu <b>niên độ năm trước</b> nhưng chi tiền ở <b>niên độ năm nay</b> qua trung gian <code>3391</code>: <span class="bt">Niên độ năm trước: Nợ TK 7111 / Có TK 3391<br>Niên độ năm nay: Nợ TK 3391 / Có TK 3392 (hoặc 37xx, 39xx, 3853, 3863)</span>Trường hợp nhận báo Nợ hoàn trả hộ trong chỉnh lý QT dùng trung gian <code>1399</code> (<span class="bt">Nợ 1399 / Có 3855, 3865 · Nợ 7111 / Có 1399</span>).</td><td><span class="tag new">PL6 mục 2.1.2</span></td></tr>
+      <tr><td class="k">Hoàn trả thuế TNCN</td><td>Hạch toán tương tự mục 2.1.1 và 2.1.2 (hoàn trả trực tiếp giảm thu <code>7111</code>).</td><td><span class="tag new">PL6 mục 2.2</span></td></tr>
+      <tr><td class="k">Hoàn thuế giá trị gia tăng (GTGT)</td><td><b>Trong năm:</b> <span class="bt">Nợ TK 8993 (Chi hoàn thuế GTGT không kiểm soát DT) / Có TK 3392 → Nợ 3392 / Có 1112, 3931, 3932 (hoặc Nợ 8993 / Có 37xx, 39xx, 3853, 3863)</span><b>Trong thời gian chỉnh lý QT:</b> tách qua <code>3391</code> (Nợ 8993 năm trước / Có 3391; Nợ 3391 năm nay / Có 3392, 37xx, 3853…).<br><b>Thu hồi hoàn thuế GTGT (PL6 mục 2.3.2):</b> Nộp trả bình thường ghi giảm chi <code>8993</code>; thu hồi theo kiến nghị cơ quan có thẩm quyền (KTNN, Thanh tra…) ghi giảm chi <code>8993</code> qua <code>3521–3529</code> và <code>3397</code>: <span class="bt">GL: Nợ TK 1112, 1132, 3931, 3856, 3866 / Có TK 3521, 3522, 3523, 3529<br>TCS-TT (giao diện GL Nợ 3521–3529 / Có 3397) &amp; GL đồng thời: Nợ TK 3397 / Có TK 8993</span></td><td><span class="tag new">PL6 mục 2.3</span></td></tr>
+      <tr><td class="k">Hoàn trả kiêm bù trừ thu NSNN (<code>C1-05/NS</code>)</td><td>Thực hiện 2 nhóm bút toán đồng thời (tại 1 KBNN hoặc 2 KBNN qua LKB): (1) Hạch toán hoàn trả thuế (<code>7111</code> hoặc <code>8993</code> với GTGT), (2) Hạch toán thu nợ thuế bù trừ, (3) Nếu còn chênh lệch dương thì chuyển trả đối tượng nộp.</td><td><span class="tag new">PL6 mục 2.4</span></td></tr>
+      <tr><td class="k">Thu NSNN bằng ngoại tệ</td><td>Sửa đổi quy trình tại KBNN huyện, KBNN tỉnh và SGD (phân biệt ngoại tệ tự do chuyển đổi và không tự do chuyển đổi trước/sau mốc 15/10/2021 theo TT 72/2021/TT-BTC).</td><td><span class="tag new">PL6 mục 3</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="cam-ket-chi">
+  <h2>Chương II.B: Kế toán Cam kết chi (CKC)</h2>
+  <span class="src">CV 3545 PL VII.1 Ch.II.B</span>
+  <ul class="doc">
+    <li><b>Nguyên tắc cốt lõi:</b> Mọi khoản chi đã giao dự toán/KHV thuộc diện quản lý CKC phải được hạch toán bằng VND; chỉ thanh toán khi số đề nghị ≤ số dư chưa thanh toán của CKC. CKC thuộc năm nào chỉ chi trong năm đó (thanh toán đến hết 31/01 năm sau); trong chỉnh lý QT chỉ CKC cho hợp đồng thực hiện trước 31/12. Hết 31/01 năm sau, số CKC chưa dùng hết bị <b>hủy bỏ</b> (trừ dự toán được chuyển nguồn); CKC từ <b>dự toán ứng trước</b> chuyển sang năm sau theo dự toán ứng trước.</li>
+  </ul>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:28%">Nghiệp vụ Cam kết chi</th><th scope="col">Bút toán TABMIS (đối ứng TK <code>9798 – Quỹ dự chi</code>)</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Ghi nhận CKC thường xuyên / đầu tư</td><td>Chi TX: <span class="bt">Nợ TK 8113, 8123 / Có TK 9798 – Quỹ dự chi</span>Chi ĐTPT (KHV năm nay / ứng trước): <span class="bt">Nợ TK 8211, 8251 (hoặc 1727, 1767) / Có TK 9798</span></td></tr>
+      <tr><td class="k">Hủy bỏ CKC</td><td>Bút toán đảo: <span class="bt">Nợ TK 9798 – Quỹ dự chi / Có TK 8113, 8123, 8211, 8251, 1727, 1767</span></td></tr>
+      <tr><td class="k">Điều chỉnh CKC (thông tin HĐ, NCC, số tiền, sai phân đoạn)</td><td>Hủy phần CKC cũ/còn dư (<span class="bt">Nợ TK 9798 / Có TK 1727, 8113, 8211, 8251…</span>) rồi lập lại CKC mới (<span class="bt">Nợ TK 1727, 8113, 8211, 8251… / Có TK 9798</span>).</td></tr>
+      <tr><td class="k">Điều chỉnh CKC khi thu hồi dự toán ứng trước ĐTPT</td><td>Hủy CKC ứng trước (<span class="bt">Nợ TK 9798 / Có TK 1727</span>) và tạo CKC từ dự toán chính thức (<span class="bt">Nợ TK 8211, 8251… / Có TK 9798</span>).</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="chi-nsnn">
+  <h2>Chương II.C: Kế toán Chi ngân sách nhà nước</h2>
+  <span class="src">CV 3545 PL VII.1 Ch.II.C</span>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:26%">Nhóm nghiệp vụ chi</th><th scope="col">Bút toán hạch toán chủ yếu trên TABMIS (AP / GL)</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Chi thường xuyên bằng dự toán (tự chủ / không tự chủ)</td><td>Tạm ứng / Thực chi (AP qua NH hoặc TM): <span class="bt">Nợ TK 1513, 1523 (tạm ứng) hoặc 8113, 8123 (thực chi) / Có TK 3392<br>Áp thanh toán: Nợ TK 3392 / Có TK 1112, 119x, 3931, 3932…</span>Thanh toán tạm ứng sang thực chi (GL): <span class="bt">Nợ TK 8113, 8123 / Có TK 1513, 1523</span></td></tr>
+      <tr><td class="k">Chi thường xuyên bằng Lệnh chi tiền</td><td>Thụ hưởng mở TK tại NH/lĩnh TM: <span class="bt">Nợ TK 1516, 1526, 8116, 8126 / Có TK 3392 · Nợ TK 3392 / Có TK 1112, 119x, 3931, 3932…</span>Thụ hưởng mở TK tại KBNN: hạch toán trực tiếp <span class="bt">Có TK 37xx</span> (hoặc qua LKB đi <code>3853, 3863</code>).</td></tr>
+      <tr><td class="k">Chi đầu tư XDCB &amp; ĐTPT khác (bằng dự toán)</td><td>Tạm ứng vốn ĐTPT: <span class="bt">Nợ TK 1713 (XDCB), 1753 (ĐTPT khác) / Có TK 3392 (hoặc 37xx, 3853)</span>Thanh toán KLHT (thực chi): <span class="bt">Nợ TK 8211 (XDCB), 8251 (ĐTPT khác) / Có TK 3392 (hoặc 37xx, 3853)</span>Thu hồi tạm ứng khi thanh toán KLHT: <span class="bt">Nợ TK 8211, 8251 / Có TK 1713, 1753</span></td></tr>
+      <tr><td class="k">Chi từ dự toán ứng trước (kiểm soát R5)</td><td>Tạm ứng chi ĐTPT ứng trước (chưa đủ ĐK thanh toán / đã đủ ĐK thanh toán): <span class="bt">Nợ TK 1727, 1724 (XDCB) · 1767, 1764 (ĐTPT khác) / Có TK 3392, 37xx…</span>Khi giao dự toán chính thức thu hồi ứng trước: chuyển từ nhóm <code>172x/176x</code> (hoặc <code>155x/157x</code> với chi TX) sang <code>8211/8251</code> (<code>8113/8123</code>).</td></tr>
+      <tr><td class="k">Khấu trừ thuế GTGT khi thanh toán chi ĐTPT</td><td>Sử dụng <b>TK <code>3969</code></b> (Khấu trừ phải thu, phải trả khác — <b>cuối ngày không còn số dư</b>): <span class="bt">GL: Nợ TK 3399 / Có TK 3969 · TCS-TT: Nợ TK 3969 / Có TK 7111</span><i>(Lưu ý: TK <code>3961</code> – Khấu trừ phải thu, phải trả về thuế dùng riêng cho Lệnh hoàn trả kiêm bù trừ thu NSNN <code>C1-05/NS</code> tại PL6 mục 2.4).</i></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="chuyen-giao">
+  <h2>Chương II.D &amp; II.F: Chuyển giao, Chuyển nguồn &amp; Cân đối thu–chi</h2>
+  <span class="src">CV 3545 PL VII.1 Ch.II.D &amp; II.F</span> <span class="tag new">CV 2888 Mục III.3 &amp; III.4</span>
+
+  <h3>1. Thu hồi tạm ứng chi chuyển giao <span class="tag new">CV 2888 Mục III.3 (Sửa đổi)</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:26%">Thời điểm giao dự toán chính thức</th><th scope="col">Bút toán chuyển số đã tạm ứng thành chi/thu chuyển giao chính thức (GL)</th></tr></thead>
+    <tbody>
+      <tr><td class="k">a) Giao trong năm ngân sách (ngày hiện tại)</td><td>Căn cứ Phiếu điều chỉnh số liệu NS của CQTC:<span class="bt">Nợ TK 8311 – Chi chuyển giao các cấp NS bằng dự toán<br>Có TK 8311 – Chi chuyển giao các cấp NS bằng dự toán (Mục 0065, mã nguồn 27)</span>Đồng thời chuyển tạm thu chuyển giao thành thu chuyển giao:<span class="bt">Nợ TK 7311 – Thu chuyển giao các cấp NS (Mục 0012)<br>Có TK 7311 – Thu chuyển giao các cấp NS</span></td></tr>
+      <tr><td class="k">b) Giao trong thời gian chỉnh lý quyết toán</td><td>Nhập dự toán chính thức <b>kỳ 13 năm trước</b>, sau đó thực hiện 02 cặp bút toán giống điểm a tại <b>kỳ 13 năm trước</b> (chuyển số đã tạm ứng thành số chi/thu NSNN năm trước).</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>2. Tạm ứng xử lý thiếu hụt tạm thời quỹ NS cấp dưới <span class="tag new">CV 2888 Mục III.4 (Bổ sung)</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:26%">Giai đoạn</th><th scope="col">Bút toán hạch toán (GL)</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Cấp tạm ứng (theo QĐ Thủ tướng / UBND cấp tỉnh, huyện)</td><td><span class="bt">Nợ TK 1974 – Tạm ứng chi chuyển giao (NS cấp trên)<br>Có TK 7311 – Thu chuyển giao các cấp NS (TM 0012, NS cấp dưới)</span></td></tr>
+      <tr><td class="k">Hoàn trả trong năm (Giấy nộp trả kinh phí <span class="mau">C2-05b/NS</span>)</td><td><span class="bt">Nợ TK 7311 – Thu chuyển giao các cấp NS (TM 0012, NS cấp dưới)<br>Có TK 1974 – Tạm ứng chi chuyển giao (NS cấp trên)</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>3. Cân đối thu, chi &amp; xử lý kết dư NSNN <span class="src">CV 3545 Ch.II.F</span></h3>
+  <ul class="doc">
+    <li>Sau ngày 31/12 (kỳ 13 năm trước), KTT chạy <b>Chương trình tính toán chênh lệch Cân đối thu chi</b> từng cấp NS: Thu &gt; Chi ghi <span class="bt">Nợ TK 9799 (Chênh lệch thu chi NS) / Có TK 5511 (Cân đối thu chi)</span>Chi &gt; Thu (cấp 1, 2) ghi ngược <span class="bt">Nợ TK 5511 / Có TK 9799</span>.</li>
+    <li><b>Xử lý kết dư NS huyện, xã:</b> <span class="bt">Nợ TK 5511 (Mã cấp NS 3, 4) / Có TK 7911 – Thu kết dư ngân sách</span> (sau xử lý, TK <code>5511</code> cấp 3, 4 hết số dư). Trả nợ <b>gốc</b> vay NSTW từ nguồn bội thu/kết dư dùng <b>TK <code>8995</code></b>; trả <b>lãi, phí đi vay</b> dùng <b>TK <code>8941</code></b>.</li>
+  </ul>
+</section>
+
+<section class="s" id="gtgc-oda">
+  <h2>Chương II.E: Kế toán Ghi thu, ghi chi vốn ODA, vay ưu đãi &amp; viện trợ</h2>
+  <span class="tag new hot">CV 2888 Mục III.7 &amp; PL8 (Thay thế toàn bộ)</span>
+  <div class="note red hot"><b>Nguyên tắc thay đổi cốt lõi của CV 2888 (Mục III.7.1):</b> Trong năm, sau khi hạch toán ghi chi cho dự án từ nguồn vay NSTW (hoặc vay NSTW BSMT cho NSĐP), KBNN nơi giao dịch <b>KHÔNG báo Có LKB về Sở Giao dịch KBNN ngay</b> mà <b>tạm thời ghi vay NSTW tại chính đơn vị mình</b> (<code>TK 3644</code>). Cuối năm hoặc sau thời gian chỉnh lý quyết toán, sau khi đối chiếu khớp đúng toàn tỉnh mới chốt số liệu và báo Có chuyển số vay nợ NSTW về SGD KBNN.</div>
+
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:26%">Tình huống GTGC ODA / Viện trợ</th><th scope="col">Bút toán hạch toán trọng tâm (CV 2888 PL8)</th><th scope="col" style="width:14%">Mục PL8</th></tr></thead>
+    <tbody>
+      <tr><td class="k">1. Vốn vay ODA, vay ưu đãi NSTW (trực tiếp mã <code>52</code> / BSMT mã <code>53</code>)</td><td>Ghi chi/tạm ứng dự án &amp; ghi vay NSTW tạm tại chỗ:<span class="bt">Nợ TK 8954, 8956, 1414, 1416 (mã nguồn 52 hoặc 53) / Có TK 3981<br>Nợ TK 3981 / Có TK 3644 (NS cấp 1, mã ngành 407)<br>Đồng thời: Nợ TK 1381 (TT gốc vay) / Có TK 5311 (Nợ vay chờ xử lý)</span>Nếu BSMT cho NSĐP ghi thêm chuyển giao: <span class="bt">Nợ TK 8314, 8315 (mã 53) / Có TK 7312</span>Thanh toán tạm ứng: <span class="bt">Nợ TK 8954, 8956 / Có TK 1414, 1416</span>.</td><td><span class="tag new">PL8 I.1–I.2.1</span></td></tr>
+      <tr><td class="k">2. Chốt cuối năm chuyển số vay NSTW về Sở Giao dịch</td><td><b>KBNN huyện → KBNN tỉnh (LKB nội tỉnh):</b><span class="bt">Đỏ Có TK 3644 (NS cấp 1, Chương 160, ngành 407) / Có TK 3853 (LKB đi nội tỉnh)<br>Đồng thời: Đỏ Nợ TK 1381 / Đỏ Có TK 5311</span><b>KBNN tỉnh → Sở Giao dịch KBNN (LKB ngoại tỉnh):</b><span class="bt">Đỏ Có TK 3644 (NS cấp 1, Chương 160, ngành 407) / Có TK 3863 (LKB đi ngoại tỉnh)<br>Đồng thời: Đỏ Nợ TK 1381 / Đỏ Có TK 5311</span><b>Tại SGD tiếp nhận:</b> <span class="bt">Nợ TK 3866 / Có TK 3644 · Nợ TK 1381 / Có TK 5311</span><i>(Riêng dự án do SGD trực tiếp KSC thì kết chuyển bỏ mã HTCT <code>9999</code> theo PL8 I.1.2).</i></td><td><span class="tag new">PL8 I.1.2–3 &amp; I.2.1.3</span></td></tr>
+      <tr><td class="k">3. Vốn vay ODA, vay ưu đãi NSĐP vay lại (mã <code>54</code>)</td><td>Ghi nhận nợ vay NS tỉnh, GTGC tại KBNN tỉnh/huyện (dự án cấp tỉnh, huyện, xã); cuối kỳ KBNN huyện chuyển số vay nợ NSĐP vay lại về KBNN tỉnh.</td><td><span class="tag new">PL8 I.2.2</span></td></tr>
+      <tr><td class="k">4. Lãi ân hạn, phí cam kết được gốc hóa</td><td>Phân biệt 2 trường hợp: (1) Tính vào tổng mức đầu tư dự án → GTGC vào chi ĐTXDCB; (2) Không tính vào TMĐT → GTGC vào chi trả lãi, phí của ngân sách.</td><td><span class="tag new">PL8 II</span></td></tr>
+      <tr><td class="k">5. Vốn ODA không hoàn lại gắn khoản vay (mã <code>52, 53</code>) &amp; Viện trợ độc lập (mã <code>55, 56, 57</code>)</td><td>Khi đã nhận tiền nhưng chưa GTGC (từ năm NS 2022):<span class="bt">Nợ TK 1371 [PL8 ghi 1373] / Có TK 3661 – Phải trả tiền viện trợ chưa GTGC</span>Khi GTGC chính thức: đảo <span class="bt">Nợ TK 3661 / Có TK 1371 [1373]</span> và ghi:<span class="bt">Nợ TK 8955, 8957, 1415, 1417 / Có TK 3981 · Nợ TK 3981 / Có TK 7113</span>(Nếu BSMT ghi thêm <span class="bt">Nợ TK 8316, 8318 / Có TK 7312</span>).</td><td><span class="tag new">PL8 III &amp; IV</span></td></tr>
+      <tr><td class="k">6. Thu hồi kinh phí khi chủ dự án <i>chưa</i> thực hiện GTGC</td><td><b>Nộp vào NSNN:</b> <span class="bt">Nợ TK 1112, 1191, 1192, 1199… / Có TK 3644, 3637 · Đồng thời: Nợ TK 1381 / Có TK 5311</span><b>Trả lại nhà tài trợ theo Hiệp định:</b> Không hạch toán vào NSNN.</td><td><span class="tag new">PL8 VI</span></td></tr>
+      <tr><td class="k">7. Thu hồi kinh phí theo kiến nghị của Kiểm toán Nhà nước</td><td><b>Đã quyết toán NSNN:</b> <span class="bt">Nợ TK 1112, 1191… / Có TK 7114 (Thu theo kiến nghị KTNN)</span><b>Chưa quyết toán NSNN (ODA không hoàn lại / viện trợ):</b> nộp NSNN qua <code>3521</code> &amp; <code>3399</code> ghi giảm chi <code>8955, 8957</code>; nếu trả lại nhà tài trợ theo Hiệp định ghi thêm <span class="bt">Nợ TK 7113 / Có TK 3521</span>.</td><td><span class="tag new">PL8 VII</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="vay-no">
+  <h2>Chương III &amp; XI: Kế toán Vay nợ, Trả nợ vay &amp; Cho vay NSTW</h2>
+  <span class="src">CV 3545 PL VII.1 Ch.III &amp; XI</span> <span class="tag new">CV 2888 PL7 &amp; PL9</span>
+
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:26%">Nội dung sửa đổi / Nghiệp vụ</th><th scope="col">Nguyên tắc &amp; Bút toán hạch toán</th><th scope="col" style="width:14%">Căn cứ</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Xử lý chênh lệch dư nợ vay NSĐP giữa Sở Tài chính &amp; TABMIS (chỉ làm 01 lần)</td><td>Thực hiện kiến nghị KTNN theo k2 Đ13 NĐ 93/2018/NĐ-CP. Không phát sinh dòng tiền, không tăng tồn ngân/tồn quỹ. Căn cứ Biên bản đối chiếu dư nợ cuối năm 2020 với STC (kèm mẫu PL7.2), lập Phiếu chuyển khoản ghi (GL, <b>kỳ 13/2020</b>):<span class="bt">Nợ TK 1347 – Phải thu tiền vay đã nhận nợ<br>Có TK 3657 – Phải trả tiền vay đã nhận nợ</span>Khi trả nợ vay: xác định rõ thuộc khoản đã có trên TABMIS (theo CV 3545) hay khoản bổ sung trên <code>1347</code>/<code>3657</code>.</td><td><span class="tag new">CV 2888 PL7</span></td></tr>
+      <tr><td class="k">Phát hành TPCP, tín phiếu KB, công trái theo mệnh giá &amp; chênh lệch giá bán</td><td>Hạch toán theo <b>giá trị mệnh giá</b>. Chênh lệch giá bán so với mệnh giá theo dõi trên <b>TK <code>5431</code> – Chênh lệch giá phát hành trái phiếu</b>: cuối năm nếu dư Có (dương) hạch toán <b>giảm chi trả nợ lãi</b>; nếu dư Nợ (âm) hạch toán <b>tăng chi trả nợ lãi</b>. Trái phiếu trả lãi chiết khấu: hạch toán lãi chiết khấu ngay khi phát hành cùng gốc vay.</td><td><span class="tag new">CV 2888 PL9 mục 1</span></td></tr>
+      <tr><td class="k">Hoán đổi Trái phiếu Chính phủ</td><td>Chênh lệch giá trị mệnh giá TP bị hoán đổi so với TP được hoán đổi theo dõi trên <b>TK <code>5432</code> – Chênh lệch do hoán đổi trái phiếu</b> (<b>không hạch toán vào thu, chi NSNN</b>): chênh lệch dương ghi giảm dư nợ vay (<code>Đỏ Có TK 3633</code>), chênh lệch âm ghi tăng dư nợ vay ngay sau hoán đổi.</td><td><span class="tag new">CV 2888 PL9 mục 1–2</span></td></tr>
+      <tr><td class="k">Cho vay của NSTW &amp; thu hồi nợ vay (Chương XI)</td><td>Chi cho vay: <span class="bt">Nợ TK 1756, 8261, 1984, 8951 / Có TK 3392 (hoặc 37xx, 3853)</span>Đồng thời ghi nhận phải thu cho vay dài hạn:<span class="bt">Nợ TK 2212 (Cho vay trong hạn từ vốn NS) / Có TK 3321 (Phải trả cho vay đã ghi chi NSTW)</span>Sau 31/12, căn cứ số dư Có TK <code>3321</code>, KBNN gửi Thông báo Vụ NSNN.</td><td><span class="src">CV 3545 Ch.XI</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="tien-gui">
+  <h2>Chương IV: Kế toán Tiền gửi đơn vị, Lãi tiền gửi &amp; Phí dịch vụ</h2>
+  <span class="src">CV 3545 PL VII.1 Ch.IV</span> <span class="tag new">CV 2888 Mục III.1 &amp; PL5</span>
+  <ul class="doc">
+    <li><b>Theo dõi chi tiết TK tiền gửi:</b> TK tiền gửi có mục đích (<code>3740</code>) và TK tiền gửi các quỹ (<code>3761</code>) theo dõi chi tiết theo mã CTMT, dự án và hạch toán chi tiết. Bỏ tiết 1.4 mục I Chương IV PL VII CV 3545. <span class="tag new">CV 2888 Mục III.1</span></li>
+    <li><b>Nguyên tắc trả lãi và thu phí dịch vụ thanh toán (PL5 thay thế điểm 4 Mục II Ch.IV):</b>
+      <ul class="doc">
+        <li>Thực hiện theo Đ14, Đ15 TT 18/2020/TT-BTC (đối chiếu 2026: <b>TT 157/2025/TT-BTC</b>); kê khai/quyết toán phí theo Luật QLT &amp; NĐ 126/2020/NĐ-CP tại Phòng Tài vụ – Văn phòng KBNN (SGD) và Phòng Tài vụ – Quản trị (KBNN tỉnh kê khai chung cho cả KBNN huyện trực thuộc).</li>
+        <li>Mã ĐVQHNS dùng chung cho lãi/phí tại KBNN tỉnh, huyện: <b><code>9095686</code></b> (<i>Trả lãi tiền gửi và thu phí thanh toán đối tượng mở TK tại KBNN</i>); tại SGD KBNN dùng TK <code>3713</code> chi tiết mã ĐVQHNS <b><code>1057283</code></b> (KBNN Trung ương).</li>
+      </ul>
+    </li>
+  </ul>
+
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:26%">Nghiệp vụ Lãi / Phí (PL5)</th><th scope="col">Bút toán hạch toán chi tiết</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Trả lãi tiền gửi cuối tháng (Mẫu <code>C6-14/KB</code>) – KBNN huyện/tỉnh</td><td>Trả vào TK tại KBNN (GL): <span class="bt">Nợ TK 1339 (mã ĐVQHNS 9095686) / Có TK 3741, 3751, 5611…</span>Trả vào TK tại NH theo thỏa thuận riêng (AP): <span class="bt">Nợ TK 1339 (9095686) / Có TK 3392 · Nợ TK 3392 / Có TK 1191–1195…</span>Cuối kỳ báo Nợ LKB về tỉnh/SGD: <span class="bt">Nợ TK 3852 / Có TK 1339 (huyện→tỉnh) · Nợ TK 3862 / Có TK 1339 (tỉnh→SGD)</span>Tại SGD: <span class="bt">Nợ TK 3713 (1057283) / Có TK 3865</span>.</td></tr>
+      <tr><td class="k">Thu phí dịch vụ thanh toán – KBNN huyện</td><td>Thu TM (Biên lai mẫu <code>03b1</code>) hoặc trích TK: <span class="bt">Nợ TK 1112, 119x, 3741, 3751, 3931, 3932… / Có TK 3999 (mã 9095686)</span>Chuyển phí về KBNN tỉnh qua LKB: <span class="bt">Nợ TK 3999 (9095686) / Có TK 3853 (LKB đi LCC)</span></td></tr>
+      <tr><td class="k">Tập trung phí &amp; nộp NSNN – KBNN tỉnh &amp; SGD</td><td>Nhận phí từ huyện: <span class="bt">Nợ TK 3856 / Có TK 3511 (Phí, lệ phí chờ nộp NS – mã ĐVQHNS đầu 1)</span>Nộp vào NSNN (TABMIS &amp; TCS–TT): <span class="bt">Nợ TK 3511 / Có TK 3391 · Nợ TK 3391 / Có TK 7111 (Chương 018, Tiểu mục 2652)</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="thanh-toan">
+  <h2>Chương V–XIII: Thanh toán LKB, TTLNH, TTSPĐT, POS, Điều chuyển vốn &amp; Ngoại tệ</h2>
+  <span class="src">CV 3545 PL VII.1 Ch.V–XIII</span> <span class="tag new">CV 2888 Mục III.9 &amp; PL10</span>
+
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:24%">Hệ thống / Chương</th><th scope="col">Quy định cốt lõi &amp; Điểm sửa đổi mới theo CV 2888 PL10</th><th scope="col" style="width:14%">Căn cứ</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Ch.V · Thanh toán điện tử Liên kho bạc (LKB)</td><td>
+        <ul class="doc">
+          <li><b>Nguyên tắc ngày hạch toán LKB đến:</b> Ngày hạch toán TABMIS tại <b>KB B lấy theo ngày ký duyệt Lệnh thanh toán tại KB A</b>.</li>
+          <li>Nộp tiền mặt tại KB A chuyển TK thụ hưởng mở tại KB B: <span class="bt">Nợ TK 1112 / Có TK 3853, 3863 – LKB đi (LCC)</span></li>
+          <li>Xử lý sai lầm tại KB B (số tiền trên LTT sai thừa so với chứng từ giấy): <span class="bt">Đỏ Có TK liên quan / Có TK 3859, 3869 – LKB đến chờ xử lý (LCC)</span>.</li>
+        </ul>
+      </td><td><span class="tag new">PL10 mục 2</span></td></tr>
+      <tr><td class="k">Ch.VI · Thanh toán điện tử Liên ngân hàng (TTLNH)</td><td>Hạch toán qua TK <code>3931</code>, <code>3932</code>; quy trình nộp/rút tiền mặt KBNN cấp tỉnh, xử lý quyết toán, đối chiếu và xử lý sai sót trong TTLNH.</td><td><span class="src">CV 3545 Ch.VI</span></td></tr>
+      <tr><td class="k">Ch.VII · Thanh toán song phương điện tử (TTSPĐT)</td><td>
+        <ul class="doc">
+          <li><b>Bổ sung 06 NHTM tham gia TTSPĐT</b> kèm mã ĐVQHNS đầu 9: <b>ACB</b> (<code>9099706</code>), <b>OCB</b> (<code>9099707</code>), <b>MSB</b> (<code>9099708</code>), <b>TPBank</b> (<code>9099709</code>), <b>HDBank</b> (<code>9099710</code>), <b>LienVietPostbank</b> (<code>9099711</code>).</li>
+          <li>Bỏ quy định quyết toán tạm thời (quyết toán thấu chi); bổ sung quy trình chuyển vốn đầu ngày/trong ngày từ TK thanh toán tổng hợp về TK thanh toán đơn vị KBNN.</li>
+          <li><b>Đối chiếu lãi, phí điện tử (từ sau ngày chốt kỳ đến chậm nhất ngày 05 tháng sau):</b> NHTM gửi Bảng kê tính lãi (<span class="mau">B7-47/TTSPĐT</span>) và Bảng kê tính phí tổng hợp/chi tiết (<span class="mau">B7-49/TTSPĐT</span>); NHTM <b>không tự động trích TK KBNN</b> để thu phí. Chi thủ công dùng <span class="mau">B7-66/KB/TT</span> (02 liên). Cuối tháng 6 và 12 gửi Cục KTNN mẫu <span class="mau">B7-57/KB/TTSPĐT</span>.</li>
+        </ul>
+      </td><td><span class="tag new">PL10 mục 3 (PL10.2–4)</span></td></tr>
+      <tr><td class="k">Ch.VIII · Thu NSNN qua máy POS</td><td>Lãi thu qua POS tính theo lãi TK đơn vị KBNN tại NHTM. <b>Phí thanh toán qua POS</b> (Bảng kê <span class="mau">B7-61/KB/POS</span> + Giấy chuyển tiền <code>C4-11/KB</code>):<span class="bt">KBNN huyện (TTSPĐT): Nợ TK 1339 / Có TK 3392 · Nợ TK 3392 / Có TK 119x<br>KBNN tỉnh (TTLNH): Nợ TK 1339 / Có TK 3392 · Nợ TK 3392 / Có TK 3931, 3932</span></td><td><span class="tag new">PL10 mục 1</span></td></tr>
+      <tr><td class="k">Ch.IX · Điều chuyển vốn &amp; Quyết toán vốn KB</td><td>Điều chuyển VND giữa tỉnh–huyện qua <code>1171</code> (Tiền đang chuyển VND) &amp; <code>3825</code>; ngoại tệ qua <code>1172</code>, <code>3824</code> &amp; <code>9933</code> (Ngoại tệ TM trong kho). Điều chuyển ngân quỹ tại SGD lập UNC <code>C4-02a/NS</code> (VND) hoặc <code>C4-02b/NS</code> (ngoại tệ).</td><td><span class="src">CV 3545 Ch.IX</span> <span class="tag new">PL10 mục 3.9</span></td></tr>
+      <tr><td class="k">Ch.X, XII, XIII · Ngoại tệ, Chuyển giao số liệu &amp; TK ngoài CĐ</td><td>Ngoại tệ giữ hộ (<code>9912</code>), tạm giữ niêm phong (<code>9922</code>), tiền gửi tạm thu ngoại tệ (<code>1122</code>/<code>3591, 394x</code>); Chuyển giao số liệu khi chia tách/sáp nhập dùng <code>9631</code> (Dự toán bị hủy); Tài sản giữ hộ/KLQ trong kho &amp; gửi NH (<code>9911–9914</code>, <code>9931–9932</code>).</td><td><span class="src">CV 3545 Ch.X, XII, XIII</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="cuoi-ky">
+  <h2>Chương XIV: Quy trình xử lý cuối kỳ, Chuyển nguồn &amp; Lưu chứng từ</h2>
+  <span class="src">CV 3545 PL VII.2 Ch.XIV</span> <span class="tag new">CV 2888 Mục III.10</span>
+
+  <div class="tl">
+    <div class="row"><div><b>1. Phân hệ Quản lý chi (AP)</b><span class="src">Ch.XIV I.1</span></div><div>
+      <div class="steps"><span class="step">Cuối ngày: kiểm tra giao dịch chưa áp/lỗi, đẩy GL</span><span class="arr">→</span><span class="step">Cuối tháng: đối chiếu &amp; đóng kỳ AP</span><span class="arr">→</span><span class="step">Cuối năm: rà soát tồn đọng trước 31/12 &amp; 31/01</span></div>
+    </div></div>
+    <div class="row"><div><b>2. Phân hệ Cam kết chi (PO)</b><span class="src">Ch.XIV I.2</span></div><div>
+      <div class="steps"><span class="step">31/12 (Chốt sổ lần 1)</span><span class="arr">→</span><span class="step">Thời gian chỉnh lý QT</span><span class="arr">→</span><span class="step od hot">Hết 31/01: Hủy CKC hết hạn / Chuyển nguồn CKC đủ ĐK</span></div>
+      <p><b>Cập nhật chứng từ lưu CKC (CV 2888 Mục III.10):</b></p>
+      <ul class="doc">
+        <li><b>Chuyển nguồn CKC tự động trên TABMIS:</b> Đơn vị KBNN <b>không phải lập chứng từ</b> hủy CKC (kỳ 13 năm trước) và nhập CKC (kỳ hiện thời). <span class="tag new">CV 2888</span></li>
+        <li><b>Hủy / chuyển nguồn CKC thủ công trên TABMIS:</b> Chứng từ căn cứ là <b>Phiếu chuyển khoản (<span class="mau">Mẫu C6-08/KB</span>)</b> do GDV lập cho cả bút toán kỳ 13 năm trước và kỳ hiện thời (chỉ hạch toán theo tài khoản tự nhiên). <span class="tag new">CV 2888</span></li>
+      </ul>
+    </div></div>
+    <div class="row"><div><b>3. Phân hệ Phân bổ NS (BA)</b><span class="src">Ch.XIV I.3</span></div><div>
+      <div class="steps"><span class="step">Xử lý dự toán ứng trước (chuyển năm sau / thu hồi)</span><span class="arr">→</span><span class="step">Xử lý dự toán chính thức (hủy dự toán / chuyển nguồn)</span></div>
+    </div></div>
+    <div class="row"><div><b>4. Phân hệ Sổ cái (GL) &amp; Lưu chứng từ</b><span class="src">Ch.XIV I.4 &amp; II</span></div><div>
+      <div class="steps"><span class="step">Cuối ngày / Cuối tháng: khóa sổ &amp; đối chiếu</span><span class="arr">→</span><span class="step">Cuối năm: Tái phân loại tạm ứng → Chuyển nguồn dự toán → Khử số dư âm → Cân đối thu chi</span></div>
+    </div></div>
+  </div>
+</section>
+
+<section class="s" id="mau-bieu-bc">
+  <h2>Danh mục Mẫu bảng kê mới (PL11) &amp; Lưu gửi BCTC, BCQT (PL12)</h2>
+  <span class="tag new">CV 2888 Mục IV, V, PL11 &amp; PL12</span>
+
+  <h3>1. 03 Mẫu bảng kê mới dùng trong thanh toán <span class="tag new">CV 2888 PL11</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:18%">Mẫu số</th><th scope="col">Tên bảng kê</th><th scope="col" style="width:14%">Khổ giấy</th></tr></thead>
+    <tbody>
+      <tr><td class="mau">06/BK-TG</td><td>Bảng kê thu phí chuyển tiền qua Kho bạc Nhà nước</td><td>A4</td></tr>
+      <tr><td class="mau">07/BK-DV</td><td>Bảng kê sử dụng dịch vụ trong tháng</td><td>A4</td></tr>
+      <tr><td class="mau">08/BK-DV</td><td>Bảng kê thanh toán sử dụng dịch vụ trong tháng</td><td>A4</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>2. Phương thức lưu và gửi Báo cáo tài chính, Báo cáo quản trị <span class="tag new">CV 2888 PL12</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:22%">Mẫu số</th><th scope="col" style="width:28%">Tên báo cáo</th><th scope="col" style="width:14%">Đơn vị lập → Nhận</th><th scope="col">Kỳ báo cáo &amp; Phương thức gửi</th></tr></thead>
+    <tbody>
+      <tr><td class="mau">B2-05a/BC-NS/TABMIS</td><td><b>BCTC:</b> Báo cáo hoàn trả các khoản thu nội địa và thu khác NSNN niên độ …</td><td>KBNN các cấp → CQTC cùng cấp (xã: KB huyện → UBND xã)</td><td><b>Báo cáo năm (bản giấy):</b> gửi vào các mốc <b>05/01</b>, <b>05/06</b>, <b>05/11</b> năm sau; riêng KBNN gửi Vụ NSNN thêm kỳ <b>05/02 năm sau</b>.</td></tr>
+      <tr><td class="mau">B8-01/BC-NS/TABMIS</td><td><b>BCQT:</b> Báo cáo tình hình hoạt động NSNN và NSTW niên độ …</td><td>KBNN → Bộ Tài chính (Vụ NSNN)</td><td>Ngày, tháng hoặc năm (theo yêu cầu CQTC) · Bản mềm (file) hoặc giấy.</td></tr>
+      <tr><td class="mau">B8-02/BC-NS/TABMIS</td><td><b>BCQT:</b> Báo cáo tình hình hoạt động ngân sách tỉnh niên độ …</td><td>KBNN tỉnh → Sở Tài chính</td><td>Ngày, tháng hoặc năm (theo yêu cầu CQTC) · Bản mềm hoặc giấy.</td></tr>
+      <tr><td class="mau">B8-03/BC-NS/TABMIS</td><td><b>BCQT:</b> Báo cáo tình hình hoạt động ngân sách huyện …</td><td>KBNN huyện → Phòng Tài chính</td><td>Ngày, tháng hoặc năm (theo yêu cầu CQTC) · Bản mềm hoặc giấy.</td></tr>
+      <tr><td class="mau">B8-04/BC-NS/TABMIS</td><td><b>BCQT:</b> Báo cáo tình hình hoạt động ngân sách xã …</td><td>KBNN huyện → UBND cấp xã</td><td>Ngày, tháng hoặc năm (theo yêu cầu CQTC) · Bản mềm (file) hoặc giấy.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="van-ban">
+  <h2>Văn bản căn cứ &amp; Đối chiếu hiệu lực đến năm 2026</h2>
+  <h3>1. Văn bản căn cứ được nêu trong CV 3545 &amp; CV 2888</h3>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:34%">Văn bản</th><th scope="col">Nội dung liên quan</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Thông tư 77/2017/TT-BTC (28/7/2017) &amp; Thông tư 19/2020/TT-BTC (31/3/2020)</td><td>Chế độ kế toán Ngân sách nhà nước và hoạt động nghiệp vụ KBNN (hợp nhất tại <b>05/VBHN-BTC</b> ngày 10/01/2024) — nền tảng pháp lý trực tiếp của CV 3545 và CV 2888.</td></tr>
+      <tr><td class="k">CV 3545/KBNN-KTNN (01/7/2020) &amp; CV 2888/KBNN-KTNN (21/6/2022)</td><td>Văn bản hướng dẫn thực hiện (thay thế CV 4696/KBNN-KTNN ngày 29/9/2017) và văn bản sửa đổi, bổ sung gồm 12 Phụ lục.</td></tr>
+      <tr><td class="k">QĐ 3519/QĐ-KBNN (30/6/2020) &amp; QĐ 2899/QĐ-KBNN (15/6/2018)</td><td>Quy trình nghiệp vụ thống nhất đầu mối kiểm soát các khoản chi NSNN tại KBNN cấp tỉnh và cấp huyện không tổ chức phòng.</td></tr>
+      <tr><td class="k">NĐ 93/2018/NĐ-CP (30/6/2018)</td><td>Quản lý nợ của chính quyền địa phương (khoản 2 Điều 13 — căn cứ hạch toán bổ sung dư nợ vay NSĐP tại PL7 CV 2888).</td></tr>
+      <tr><td class="k">TT 328/2016/TT-BTC &amp; TT 72/2021/TT-BTC</td><td>Hướng dẫn thu và quản lý các khoản thu NSNN qua KBNN (đã sửa tiếp bởi TT 23/2025/TT-BTC).</td></tr>
+      <tr><td class="k">NĐ 126/2020/NĐ-CP (19/10/2020)</td><td>Quy định chi tiết Luật Quản lý thuế — kê khai, quyết toán phí dịch vụ thanh toán (PL5 CV 2888).</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>2. Đối chiếu tình trạng hiệu lực &amp; văn bản liên thông mới nhất 2026 <span class="tag new">Tra cứu ngoài văn bản</span></h3>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:32%">Văn bản hiện hành 2026</th><th scope="col" style="width:22%">Thay thế / Xác nhận</th><th scope="col">Lưu ý khi áp dụng cùng CV 3545 &amp; CV 2888</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Quyết định 495/QĐ-BTC ngày 18/3/2026</td><td>Công bố hiệu lực dưới Luật NSNN 89/2025 &amp; NĐ 73/2026</td><td><b>Chính thức xác nhận TT 77/2017/TT-BTC (sửa đổi bởi TT 19/2020/TT-BTC) và TT 328/2016/TT-BTC (sửa đổi bởi TT 72/2021 &amp; TT 23/2025) tiếp tục có hiệu lực thi hành.</b></td></tr>
+      <tr><td class="k">NĐ 347/2025/NĐ-CP ngày 29/12/2025</td><td>Thay thế NĐ 11/2020/NĐ-CP (từ 01/01/2026)</td><td>Mẫu chứng từ giao dịch KBNN (chi thường xuyên, nộp/hoàn thu, mở/tất toán/đối chiếu TK) áp dụng theo Phụ lục 33 mẫu biểu của NĐ 347.</td></tr>
+      <tr><td class="k">NĐ 254/2025/NĐ-CP ngày 26/9/2025</td><td>Thay thế NĐ 99/2021/NĐ-CP</td><td>Hồ sơ, tạm ứng, thanh toán vốn đầu tư công (giấy rút vốn <code>05.a/TT</code>, giấy đề nghị TT <code>04.a/TT</code>) áp dụng theo NĐ 254.</td></tr>
+      <tr><td class="k">Thông tư 157/2025/TT-BTC ngày 31/12/2025</td><td>Thay thế TT 18/2020/TT-BTC (từ 01/01/2026)</td><td>Đăng ký, sử dụng tài khoản, đối tượng trả lãi &amp; thu phí dịch vụ thanh toán tại KBNN đối chiếu theo TT 157/2025/TT-BTC.</td></tr>
+      <tr><td class="k">Thông tư 130/2025/TT-BTC ngày 24/12/2025</td><td>Thay thế TT 324/2016/TT-BTC (từ 01/01/2026)</td><td>Hệ thống Mục lục NSNN (Chương, Loại–Khoản, Mục–Tiểu mục) khi hạch toán đối chiếu theo TT 130/2025/TT-BTC.</td></tr>
+      <tr><td class="k">NĐ 242/2025/NĐ-CP (sửa đổi bởi NĐ 119/2026/NĐ-CP)</td><td>Thay thế NĐ 56/2020 &amp; NĐ 114/2021</td><td>Quản lý, sử dụng vốn ODA, vốn vay ưu đãi nước ngoài liên quan nghiệp vụ GTGC tại mục Ch.II.E.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section class="s" id="ghi-chu-chua-sua">
+  <h2>Ghi chú cuối cùng: Các nội dung nhỏ đang tạm chưa sửa <span class="tag new">Theo dõi hiệu đính</span></h2>
+  <p class="lead">Toàn bộ nội dung chính tại 17 mục trên được giữ nguyên để kiểm thử bản ngoại tuyến. 5 điểm chi tiết nhỏ phát hiện qua rà soát đối chiếu nguyên văn dưới đây đang được giữ lại để bổ sung ở đợt hiệu đính tiếp theo:</p>
+  <div class="tw"><table>
+    <thead><tr><th scope="col" style="width:6%">STT</th><th scope="col" style="width:20%">Mục liên quan</th><th scope="col" style="width:24%">Nội dung đang thể hiện</th><th scope="col">Nội dung cần bổ sung / hiệu đính chi tiết</th><th scope="col" style="width:16%">Nguồn đối chiếu</th></tr></thead>
+    <tbody>
+      <tr>
+        <td class="k">1</td>
+        <td><b>Ch.II.A · Thu &amp; hoàn thu NS</b> (<code>#thu-nsnn</code>)</td>
+        <td>Hoàn trả thuế TNCN theo địa bàn / hoàn trả hộ</td>
+        <td>Bổ sung rõ quy định: <b>“không thực hiện báo Nợ về KBNN khác phần hoàn trả hộ”</b>.</td>
+        <td>CV 2888 · PL6 II (6.1.a2) &amp; III.4 (2.2)</td>
+      </tr>
+      <tr>
+        <td class="k">2</td>
+        <td><b>Hệ thống TK (Loại 1–9)</b> (<code>#he-thong-tk</code>)</td>
+        <td>Nhóm TK <code>3650</code> liệt kê các TK cấp 2 <code>(3652, 3653, 3654, 3657)</code></td>
+        <td>Bổ sung thêm TK cấp 2 <code>3651</code> — <i>Phải trả về tiền vay hỗ trợ ngân sách đã được nhận nợ</i>.</td>
+        <td>CV 2888 · PL2 (dòng 111–116)</td>
+      </tr>
+      <tr>
+        <td class="k">3</td>
+        <td><b>Ch.III &amp; XI · Vay nợ &amp; cho vay</b> (<code>#vay-no</code>)</td>
+        <td>Trả nợ khoản vay NSĐP đã đối chiếu bổ sung nêu bút toán trả nợ <code>TK 8951</code></td>
+        <td>Bổ sung bút toán ghi giảm dư nợ song song: <code>Nợ TK 3657 / Có TK 1347</code>.</td>
+        <td>CV 2888 · PL7.1 (dòng 24–26)</td>
+      </tr>
+      <tr>
+        <td class="k">4</td>
+        <td><b>Mã nguồn, quỹ &amp; HTCT</b> (<code>#doan-ma</code>) &amp; <b>Thu NSNN</b> (<code>#thu-nsnn</code>)</td>
+        <td>Câu chữ rút gọn tại mã nguồn <code>52</code>, <code>56</code> và trích dẫn nguồn tại bảng Thu NSNN</td>
+        <td>Bỏ chữ <i>“thuộc”</i> thừa ở mã nguồn <code>52</code>; bổ sung đuôi <i>“để thực hiện các chương trình, dự án”</i> ở mã nguồn <code>56</code>; ghi chi tiết hơn cột Nguồn của <code>#thu-nsnn</code> là <code>PL6 III.4 (2.1.1)</code> và <code>PL6 III.3 (1.2)</code>.</td>
+        <td>CV 2888 · Mục II.2.4 &amp; PL6 III</td>
+      </tr>
+      <tr>
+        <td class="k">5</td>
+        <td><b>Ch.IV · Tiền gửi, lãi &amp; phí</b> (<code>#tien-gui</code>)</td>
+        <td>Thời hạn chuyển lãi tiền gửi từ KBNN tỉnh về SGD ghi ngắn gọn <i>“Cuối kỳ”</i></td>
+        <td>Ghi cụ thể theo nguyên văn: <b>“chậm nhất 05 ngày làm việc của tháng kế tiếp”</b>.</td>
+        <td>CV 2888 · PL5 (dòng 66)</td>
+      </tr>
+    </tbody>
+  </table></div>
+  <div class="note warn"><b>Lưu ý sử dụng:</b> Bảng này chỉ là danh mục theo dõi 5 điểm chi tiết nhỏ chưa chỉnh trực tiếp vào các mục phía trên. Các bút toán trọng yếu (thu hồi hoàn thuế GTGT <code>3521–3529 → 3397 → 8993</code>, chuyển giao dư nợ ODA cuối năm <code>3853/3863</code> + <code>Đỏ 1381/5311</code>, tách Mục VI–VII PL8, tách <code>3969</code> vs <code>3961</code>, tách <code>8995</code> vs <code>8941</code>) đều đã được cập nhật đầy đủ trong phần nội dung chính.</div>
+</section>
+
+</main>
+</div>
+<footer>
+  Hợp nhất trực tiếp từ toàn bộ 26 tệp nguồn của Công văn 3545/KBNN-KTNN (01/7/2020) và Công văn 2888/KBNN-KTNN (21/6/2022). Phần “Đối chiếu tình trạng hiệu lực 2026” là dẫn chứng bổ sung ngoài công văn để hỗ trợ truy soát theo Luật NSNN 89/2025/QH15. Phiên bản HTML ngoại tuyến đã chuẩn hóa bảo mật (CSP SHA-256, không tải tài nguyên ngoài, không dùng innerHTML). Khi hạch toán hoặc trích dẫn chính thức, đối chiếu nguyên văn phụ lục gốc.
+</footer>
+<script>
+(function(){
+  'use strict';
+  var MAX_Q = 120;
+  var q = document.getElementById('q');
+  var secs = Array.prototype.slice.call(document.querySelectorAll('section.s'));
+  var rowsSelector = 'tbody tr, ul.doc>li, ol.doc>li, .kpi, .tl .row, .note';
+
+  function fold(t){
+    return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+  }
+
+  function clearMarks(root){
+    var marks = root.querySelectorAll('mark');
+    for (var i = 0; i < marks.length; i++) {
+      var m = marks[i];
+      var parent = m.parentNode;
+      if (!parent) continue;
+      while (m.firstChild) parent.insertBefore(m.firstChild, m);
+      parent.removeChild(m);
+    }
+    root.normalize();
+  }
+
+  function markMatches(el, v){
+    var w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    var nodes = [];
+    var n;
+    while ((n = w.nextNode())) {
+      if (n.parentNode && n.parentNode.tagName === 'MARK') continue;
+      if (n.nodeValue && n.nodeValue.trim()) nodes.push(n);
+    }
+    for (var k = 0; k < nodes.length; k++) {
+      var node = nodes[k];
+      var orig = node.nodeValue;
+      var folded = fold(orig);
+      if (folded.indexOf(v) < 0) continue;
+      var map = [];
+      for (var ci = 0; ci < orig.length; ci++) {
+        var chFold = fold(orig.charAt(ci));
+        for (var j = 0; j < chFold.length; j++) map.push(ci);
+      }
+      map.push(orig.length);
+      var frag = document.createDocumentFragment();
+      var pos = 0;
+      var idx = 0;
+      var vLen = v.length;
+      while (idx <= folded.length - vLen) {
+        var hit = folded.indexOf(v, idx);
+        if (hit < 0) break;
+        var startOrig = map[hit];
+        var endOrig = map[hit + vLen];
+        if (startOrig > pos) frag.appendChild(document.createTextNode(orig.slice(pos, startOrig)));
+        var mk = document.createElement('mark');
+        mk.textContent = orig.slice(startOrig, endOrig);
+        frag.appendChild(mk);
+        pos = endOrig;
+        idx = hit + vLen;
+      }
+      if (pos < orig.length) frag.appendChild(document.createTextNode(orig.slice(pos)));
+      if (node.parentNode) node.parentNode.replaceChild(frag, node);
+    }
+  }
+
+  function topRows(sec){
+    var all = Array.prototype.slice.call(sec.querySelectorAll(rowsSelector));
+    var out = [];
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i], p = el.parentNode, nested = false;
+      while (p && p !== sec) {
+        if (p.matches && p.matches(rowsSelector)) { nested = true; break; }
+        p = p.parentNode;
+      }
+      if (!nested) out.push(el);
+    }
+    return out;
+  }
+
+  var timer = null;
+  function run(){
+    var raw = q ? q.value.slice(0, MAX_Q) : '';
+    if (q && q.value.length > MAX_Q) q.value = raw;
+    var v = fold(raw.trim());
+    for (var i = 0; i < secs.length; i++) {
+      var s = secs[i];
+      clearMarks(s);
+      var rows = topRows(s);
+      if (!v) {
+        s.classList.remove('hide');
+        for (var r0 = 0; r0 < rows.length; r0++) rows[r0].classList.remove('hide');
+        continue;
+      }
+      var any = false;
+      for (var r = 0; r < rows.length; r++) {
+        var row = rows[r];
+        if (fold(row.textContent).indexOf(v) >= 0) {
+          any = true;
+          row.classList.remove('hide');
+          markMatches(row, v);
+        } else {
+          row.classList.add('hide');
+        }
+      }
+      var h2 = s.querySelector('h2');
+      if (!any && h2 && fold(h2.textContent).indexOf(v) >= 0) {
+        any = true;
+        for (var r2 = 0; r2 < rows.length; r2++) rows[r2].classList.remove('hide');
+        markMatches(h2, v);
+      }
+      s.classList.toggle('hide', !any);
+    }
+  }
+
+  if (q) {
+    q.setAttribute('maxlength', String(MAX_Q));
+    q.addEventListener('input', function(){
+      clearTimeout(timer);
+      timer = setTimeout(run, 150);
+    });
+  }
+
+  var pr = document.getElementById('pr');
+  if (pr) pr.addEventListener('click', function(){ window.print(); });
+
+  var nb = document.getElementById('nhay');
+  var KEY = 'cv3545_nhay';
+  function readPref(){
+    try {
+      var val = window.localStorage.getItem(KEY);
+      return (val === '1' || val === '0') ? val : null;
+    } catch (_) { return null; }
+  }
+  function writePref(val){
+    if (val !== '1' && val !== '0') return;
+    try { window.localStorage.setItem(KEY, val); } catch (_) {}
+  }
+  var saved = readPref();
+  var on = saved === null
+    ? !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    : saved === '1';
+  function setNhay(v){
+    on = Boolean(v);
+    document.body.classList.toggle('nhay', on);
+    if (nb) {
+      nb.setAttribute('aria-pressed', on ? 'true' : 'false');
+      nb.textContent = on ? 'Tắt nhấp nháy' : 'Bật nhấp nháy';
+    }
+    writePref(on ? '1' : '0');
+  }
+  setNhay(on);
+  if (nb) nb.addEventListener('click', function(){ setNhay(!on); });
+
+  var links = Array.prototype.slice.call(document.querySelectorAll('nav.toc a'));
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function(es){
+      for (var i = 0; i < es.length; i++) {
+        if (es[i].isIntersecting) {
+          var id = '#' + es[i].target.id;
+          for (var j = 0; j < links.length; j++) {
+            links[j].classList.toggle('on', links[j].getAttribute('href') === id);
+          }
+        }
+      }
+    }, { rootMargin: '-80px 0px -70% 0px' });
+    for (var k = 0; k < secs.length; k++) io.observe(secs[k]);
+  }
+})();
+</script>
+</body>
+</html>

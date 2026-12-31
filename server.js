@@ -889,6 +889,35 @@ export function compareProjectCodeAsc(a, b) {
   return String(a?.unit ?? a?.u ?? '').localeCompare(String(b?.unit ?? b?.u ?? ''));
 }
 
+const KHVKD_CANONICAL_INVESTOR_MAP = new Map([
+  ['bql cac du an von nuoc ngoai', 'Ban Quản lý các dự án vốn nước ngoài'],
+  ['bql cac khu cong nghiep thai nguyen', 'Ban quản lý các khu công nghiệp Thái Nguyên'],
+  ['bqlda dtxd cac cong trinh dan dung va cong nghiep tinh thai nguyen', 'Ban Quản lý dự án đầu tư xây dựng các công trình dân dụng và công nghiệp tỉnh'],
+  ['bqlda dtxd cong trinh giao thong va nong nghiep tinh thai nguyen', 'Ban Quản lý dự án đầu tư xây dựng công trình giao thông và nông nghiệp tỉnh'],
+]);
+
+function normalizeKhvKdInvestorName(name) {
+  const s = String(name || '').trim().replace(/\s+/g, ' ');
+  if (!s) return '';
+  const k = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();
+  return KHVKD_CANONICAL_INVESTOR_MAP.get(k) || s;
+}
+
+export function ensureKhvKdLedgerDecisions(khvkdLedger) {
+  if (!khvkdLedger || !Array.isArray(khvkdLedger.rows)) return khvkdLedger;
+  if (Array.isArray(khvkdLedger.decisions) && khvkdLedger.decisions.length > 0) return khvkdLedger;
+  const colId = 'd_1';
+  return {
+    ...khvkdLedger,
+    decisions: [{ id: colId, label: 'KHV Kéo dài', isCtmtqg: false }],
+    rows: khvkdLedger.rows.map((r) => ({
+      ...r,
+      investor: normalizeKhvKdInvestorName(r.investor) || r.investor || '',
+      amounts: { [colId]: Number(r.total) || 0 },
+    })),
+  };
+}
+
 export function applyKhvKdLedgerToProjects(khvkdLedger, existingProjects = []) {
   const byCodeKd = new Map();
   const byCodeMeta = new Map();
@@ -897,12 +926,13 @@ export function applyKhvKdLedgerToProjects(khvkdLedger, existingProjects = []) {
     const code = String(r?.code || '').trim();
     const total = Number(r?.total) || 0;
     const unit = normalizeUnitCode(r?.unit);
+    const normInv = normalizeKhvKdInvestorName(r?.investor);
     if (code) {
       byCodeKd.set(code, Number(((byCodeKd.get(code) || 0) + total).toFixed(6)));
       const prev = byCodeMeta.get(code) || {};
       byCodeMeta.set(code, {
         name: prev.name || r.name || code,
-        investor: (prev.investor && !isFakeUnitInvestor(prev.investor)) ? prev.investor : (r.investor || 'Chưa xác định CĐT'),
+        investor: (prev.investor && !isFakeUnitInvestor(prev.investor)) ? prev.investor : (normInv || 'Chưa xác định CĐT'),
         unit: unit || prev.unit || '',
       });
     } else if (r.name || Math.abs(total) > 1e-9) {
@@ -919,12 +949,19 @@ export function applyKhvKdLedgerToProjects(khvkdLedger, existingProjects = []) {
         p.khv25 = byCodeKd.get(code);
         const meta = byCodeMeta.get(code);
         if (meta?.unit) p.unit = meta.unit;
-        if (isFakeUnitInvestor(p.investor) && meta?.investor) p.investor = meta.investor;
+        const missingOrFakeInv = !p.investor || p.investor === 'Chưa xác định CĐT' || isFakeUnitInvestor(p.investor);
+        const isKhvKdOnly = (Number(p.khv26) || 0) <= 0;
+        if (meta?.investor && meta.investor !== 'Chưa xác định CĐT' && (missingOrFakeInv || isKhvKdOnly)) {
+          p.investor = meta.investor;
+        }
         if (p.khv25 > 0) p.outsideKhv = false;
         touched.add(code);
       } else {
         p.khv25 = 0;
       }
+    } else if (byCodeKd.size > 0) {
+      // Reset stale khv25 for projects removed from the latest khvkd file
+      p.khv25 = 0;
     }
     return p;
   });
@@ -2425,9 +2462,9 @@ export function createAppServer() {
             };
           }
         } else if (staged.type === 'khvkd') {
-          const kdLedger = staged.data.khv_ledger
+          const kdLedger = ensureKhvKdLedgerDecisions(staged.data.khv_ledger
             ? { ...staged.data.khv_ledger, kind: 'khvkd', fiscalYear: year }
-            : { decisions: [], rows: [], kind: 'khvkd', fiscalYear: year };
+            : { decisions: [], rows: [], kind: 'khvkd', fiscalYear: year });
           const appliedKd = applyKhvKdLedgerToProjects(kdLedger, chunks.projects.projects || []);
           const vSync = syncDisbursementsFromVouchers(appliedKd.projects, chunks.vouchers, year, {
             mode: 'khv-sync',
