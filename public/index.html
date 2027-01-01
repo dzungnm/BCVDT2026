@@ -846,8 +846,9 @@
           <div class="subtab-group">
             <button data-proc-sub="tools" class="subtab-btn active" type="button">1. Tiền xử lý &amp; Nạp file</button>
             <button data-proc-sub="khv-ledger" class="subtab-btn" type="button">2. Sổ QĐ KHV (Năm nay &amp; Kéo dài)</button>
-            <button data-proc-sub="khv-audit" class="subtab-btn" type="button">3. Đối chiếu KHV, DC khác năm &amp; Nhập thủ công GN</button>
-            <button data-proc-sub="coa" class="subtab-btn" type="button">4. Bộ lọc 10 phân đoạn (K → T)</button>
+            <button data-proc-sub="khv-audit" class="subtab-btn" type="button">3. Đối chiếu KHV &amp; nhập thủ công</button>
+            <button data-proc-sub="dc-c205a" class="subtab-btn" type="button">4. Xử lý DC &amp; C205a</button>
+            <button data-proc-sub="coa" class="subtab-btn" type="button">5. Bộ lọc 10 phân đoạn (K → T)</button>
           </div>
           <span class="text-muted" style="font-size:12px;">Luồng rà soát an toàn: <strong>👁 Xem trước</strong> → <strong>💾 Lưu</strong> → <strong>🔄 Đồng bộ báo cáo</strong></span>
         </div>
@@ -1136,11 +1137,56 @@
             </div>
           </div>
 
+          <div class="card-flush card-amber">
+            <div class="card-head card-head-amber" style="flex-wrap:wrap;gap:8px;">
+              <div>
+                <strong>✏️ Nhập thủ công số giải ngân &amp; Bảo vệ dự án (Toàn hệ thống)</strong>
+                <div class="text-muted" style="font-size:11px;color:#78350f;">Tìm bất kỳ dự án nào (kể cả dự án đã có chứng từ như <code>8181721</code>) để nhập số TT kéo dài / TT năm nay thủ công. Tích <strong>Bảo vệ</strong> để hệ thống không ghi đè khi nạp file ĐTKB mới.</div>
+              </div>
+              <div class="row-wrap" style="gap:6px;">
+                <select id="rec-manual-filter" class="sel inp-sm">
+                  <option value="ALL">Tất cả dự án</option>
+                  <option value="MANUAL">Đang nhập thủ công</option>
+                  <option value="NO_VOUCHER">Chưa có chứng từ ĐTKB</option>
+                </select>
+                <input id="rec-manual-search" type="text" placeholder="Tìm mã DA (vd: 8181721), tên DA..." class="inp inp-sm" style="width:220px;" />
+                <button id="btn-manual-preview" class="btn btn-light btn-sm" type="button">👁 Xem trước</button>
+                <button id="btn-manual-save" class="btn btn-teal btn-sm" type="button">💾 Lưu &amp; Đồng bộ</button>
+              </div>
+            </div>
+            <div id="manual-review-panel" class="hidden" style="padding:10px 14px;background:#f0fdfa;border-bottom:1px solid #99f6e4;">
+              <div class="row-between" style="margin-bottom:6px;">
+                <strong style="color:#0f766e;">👁 Xem trước các dự án chỉnh sửa số giải ngân thủ công</strong>
+                <button id="btn-manual-review-close" class="btn btn-light btn-sm" type="button">Đóng</button>
+              </div>
+              <div id="manual-review-body"></div>
+            </div>
+            <div class="table-wrap-sm" style="max-height:420px;">
+              <table class="data-table">
+                <thead><tr><th class="center" style="width:68px;" title="Giữ nguyên số thủ công khi nạp ĐTKB mới">Bảo vệ</th><th>Mã DA</th><th>Dự án / Chủ đầu tư</th><th class="center">ĐV GN</th><th class="num">Tổng KHV (<span class="unit-lbl">Triệu đồng</span>)</th><th class="num" style="min-width:120px;">TT Kéo dài (<span class="unit-lbl">Triệu đồng</span>)</th><th class="num" style="min-width:120px;">TT Năm nay (<span class="unit-lbl">Triệu đồng</span>)</th><th style="min-width:180px;">Ghi chú thủ công</th></tr></thead>
+                <tbody id="rec-manual-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card-flush">
+            <div class="card-head"><strong>Gợi ý ghép Tên ↔ Mã dự án &amp; Mã cha–con</strong><span id="rec-suggest-badge" class="pill pill-teal">0 gợi ý</span></div>
+            <div class="table-wrap-sm">
+              <table class="data-table">
+                <thead><tr><th>Loại</th><th>Tên dự án trên KHV</th><th>Mã hiện tại</th><th>Mã gợi ý</th><th class="center">Độ khớp</th><th style="min-width:190px;">Ghi chú (lưu xem lại)</th><th class="num">Hành động</th></tr></thead>
+                <tbody id="rec-suggest-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Subtab 4: Xử lý DC & C205a -->
+        <div id="proc-panel-dc-c205a" class="section-stack hidden">
           <div id="rec-cross-card" class="card-flush card-indigo">
             <div class="card-head" style="background:#eef2ff;color:#312e81;">
               <div>
                 <strong>Quản lý &amp; Duyệt chứng từ DC (Điều chỉnh) / C205a (Nộp trả) — Toàn hệ thống</strong>
-                <div class="text-muted" style="font-size:11px;color:#3730a3;">Hiển thị <strong>toàn bộ</strong> chứng từ <strong>DC</strong> &amp; <strong>C205a</strong> (cả cùng năm và khác năm, tách rõ <strong>NV 1</strong> và các <strong>PGD</strong>). Chọn <strong>Chấp nhận</strong> (Năm nay / KHV kéo dài), <strong>Không tính</strong>, hoặc <strong>🗑 Xóa hẳn khỏi hệ thống</strong> rồi bấm <strong>🔄 Đồng bộ báo cáo</strong> (tự động sao lưu trước khi xóa).</div>
+                <div class="text-muted" style="font-size:11px;color:#3730a3;">Hiển thị <strong>toàn bộ</strong> chứng từ <strong>DC</strong> &amp; <strong>C205a</strong> (cả cùng năm và khác năm, tách rõ <strong>NV 1</strong> và các <strong>PGD</strong>). Chọn <strong>Chấp nhận</strong> (Năm nay / KHV kéo dài), <strong>Không tính</strong>, hoặc <strong>🗑 Xóa hẳn khỏi hệ thống</strong> rồi bấm <strong>🔄 Đồng bộ &amp; Xóa đã chọn</strong> (tự động sao lưu trước khi xóa).</div>
               </div>
               <div class="row-wrap" style="gap:6px;">
                 <span id="rec-cross-badge" class="pill pill-indigo">0 chứng từ</span>
@@ -1179,7 +1225,7 @@
                 <button id="btn-cy-bulk-delete" class="btn btn-sm" style="background:#fee2e2;color:#b91c1c;border:1px solid #fca5a5;" type="button">🗑 Đánh dấu Xóa hẳn</button>
               </div>
             </div>
-            <div class="table-wrap-sm" style="max-height:460px;">
+            <div class="table-wrap-sm" style="max-height:520px;">
               <table class="data-table">
                 <thead><tr>
                   <th class="center" style="width:34px;"><input id="rec-cross-chk-all" type="checkbox" title="Chọn tất cả đang hiển thị" /></th>
@@ -1195,48 +1241,6 @@
                   <th style="min-width:140px;">Ghi chú</th>
                 </tr></thead>
                 <tbody id="rec-cross-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card-flush">
-            <div class="card-head"><strong>Gợi ý ghép Tên ↔ Mã dự án &amp; Mã cha–con</strong><span id="rec-suggest-badge" class="pill pill-teal">0 gợi ý</span></div>
-            <div class="table-wrap-sm">
-              <table class="data-table">
-                <thead><tr><th>Loại</th><th>Tên dự án trên KHV</th><th>Mã hiện tại</th><th>Mã gợi ý</th><th class="center">Độ khớp</th><th style="min-width:190px;">Ghi chú (lưu xem lại)</th><th class="num">Hành động</th></tr></thead>
-                <tbody id="rec-suggest-tbody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="card-flush card-amber">
-            <div class="card-head card-head-amber" style="flex-wrap:wrap;gap:8px;">
-              <div>
-                <strong>✏️ Nhập thủ công số giải ngân &amp; Bảo vệ dự án (Toàn hệ thống)</strong>
-                <div class="text-muted" style="font-size:11px;color:#78350f;">Tìm bất kỳ dự án nào (kể cả dự án đã có chứng từ như <code>8181721</code>) để nhập số TT kéo dài / TT năm nay thủ công. Tích <strong>Bảo vệ</strong> để hệ thống không ghi đè khi nạp file ĐTKB mới.</div>
-              </div>
-              <div class="row-wrap" style="gap:6px;">
-                <select id="rec-manual-filter" class="sel inp-sm">
-                  <option value="ALL">Tất cả dự án</option>
-                  <option value="MANUAL">Đang nhập thủ công</option>
-                  <option value="NO_VOUCHER">Chưa có chứng từ ĐTKB</option>
-                </select>
-                <input id="rec-manual-search" type="text" placeholder="Tìm mã DA (vd: 8181721), tên DA..." class="inp inp-sm" style="width:220px;" />
-                <button id="btn-manual-preview" class="btn btn-light btn-sm" type="button">👁 Xem trước</button>
-                <button id="btn-manual-save" class="btn btn-teal btn-sm" type="button">💾 Lưu &amp; Đồng bộ</button>
-              </div>
-            </div>
-            <div id="manual-review-panel" class="hidden" style="padding:10px 14px;background:#f0fdfa;border-bottom:1px solid #99f6e4;">
-              <div class="row-between" style="margin-bottom:6px;">
-                <strong style="color:#0f766e;">👁 Xem trước các dự án chỉnh sửa số giải ngân thủ công</strong>
-                <button id="btn-manual-review-close" class="btn btn-light btn-sm" type="button">Đóng</button>
-              </div>
-              <div id="manual-review-body"></div>
-            </div>
-            <div class="table-wrap-sm" style="max-height:420px;">
-              <table class="data-table">
-                <thead><tr><th class="center" style="width:68px;" title="Giữ nguyên số thủ công khi nạp ĐTKB mới">Bảo vệ</th><th>Mã DA</th><th>Dự án / Chủ đầu tư</th><th class="center">ĐV GN</th><th class="num">Tổng KHV (<span class="unit-lbl">Triệu đồng</span>)</th><th class="num" style="min-width:120px;">TT Kéo dài (<span class="unit-lbl">Triệu đồng</span>)</th><th class="num" style="min-width:120px;">TT Năm nay (<span class="unit-lbl">Triệu đồng</span>)</th><th style="min-width:180px;">Ghi chú thủ công</th></tr></thead>
-                <tbody id="rec-manual-tbody"></tbody>
               </table>
             </div>
           </div>

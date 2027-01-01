@@ -230,14 +230,29 @@ const state = {
 state.coaFilters[2] = '2';
 
 // ================= HELPERS =================
+const _normKeyCache = new Map();
 function normKey(s) {
-  return String(s || '')
+  const raw = String(s || '');
+  if (!raw) return '';
+  const hit = _normKeyCache.get(raw);
+  if (hit !== undefined) return hit;
+  const out = raw
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/đ/g, 'd')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+  if (_normKeyCache.size > 4000) _normKeyCache.clear();
+  _normKeyCache.set(raw, out);
+  return out;
+}
+function debounce(fn, wait = 180) {
+  let t = null;
+  return (...args) => {
+    if (t) clearTimeout(t);
+    t = setTimeout(() => { t = null; fn(...args); }, wait);
+  };
 }
 function tokens(s) {
   const stop = new Set(['du', 'an', 'dau', 'tu', 'xay', 'dung', 'cong', 'trinh', 'tinh', 'thai', 'nguyen', 'bac', 'kan', 'huyen', 'xa', 'thi', 'tran', 'phuong', 'cua', 'va', 'cac', 'cho', 'tai', 'giai', 'doan', 'nam', 'so', 'khu', 'vuc']);
@@ -2307,115 +2322,7 @@ function renderAudit() {
   document.getElementById('rec-zero-badge').textContent = `${zeroAlerts.length} mục`;
   document.getElementById('rec-zero-tbody').innerHTML = zeroAlerts.map((a) => `<tr class="${a.kind.includes('CÓ TT') ? 'row-warn' : ''}"><td><span class="pill ${a.kind.includes('CÓ TT') ? 'pill-rose' : 'pill-amber'}">${escapeHtml(a.kind)}</span></td><td class="center mono">${escapeHtml(TREASURY_UNIT_NAMES[a.unit] || a.unit)}</td><td style="font-weight:600;">${escapeHtml(a.name)}</td><td class="mono">${escapeHtml(a.code)}</td><td>${escapeHtml(shortInvName(a.investor))}</td><td class="num">${fmtNum(a.khv)}</td><td class="num text-rose" style="font-weight:700;">${fmtNum(a.tt)}</td><td class="text-muted">${escapeHtml(a.note)}</td></tr>`).join('') || `<tr><td colspan="8" class="center text-muted" style="padding:16px;">Không có cảnh báo KHV = 0.</td></tr>`;
 
-  // Unified DC & C205a Management (ALL units, BOTH same-year and cross-year, with explicit Accept / Skip / Permanent Delete)
-  const allDcC205a = buildAllDcC205aRows();
-  const baseScopedCross = state.activeUnit === 'ALL' ? allDcC205a : allDcC205a.filter((v) => (v.u || 'nv1') === state.activeUnit);
-  const countByU = {};
-  let nonNv1Count = 0;
-  baseScopedCross.forEach((v) => {
-    const u = v.u || 'nv1';
-    countByU[u] = (countByU[u] || 0) + 1;
-    if (u !== 'nv1') nonNv1Count++;
-  });
-  const unitOrder = ['nv1', 'nv3', 'nv4', 'gd1', 'gd2', 'gd3', 'gd4', 'gd5', 'gd6', 'gd7', 'gd8'].filter((u) => countByU[u]);
-  if (state.crossYearUnitFilter !== 'ALL' && state.crossYearUnitFilter !== 'NON_NV1' && !countByU[state.crossYearUnitFilter]) {
-    state.crossYearUnitFilter = 'ALL';
-  }
-
-  const pillsEl = document.getElementById('rec-cross-unit-pills');
-  if (pillsEl) {
-    pillsEl.innerHTML = [
-      `<button type="button" class="subtab-btn ${state.crossYearUnitFilter === 'ALL' ? 'active' : ''}" data-cy-unit="ALL" style="padding:4px 10px;font-size:11.5px;border:1px solid #cbd5e1;">Tất cả (${baseScopedCross.length})</button>`,
-      ...(nonNv1Count > 0 && state.activeUnit === 'ALL'
-        ? [`<button type="button" class="subtab-btn ${state.crossYearUnitFilter === 'NON_NV1' ? 'active' : ''}" data-cy-unit="NON_NV1" style="padding:4px 10px;font-size:11.5px;border:1px solid #f59e0b;color:#b45309;">Ngoài NV 1 (${nonNv1Count})</button>`]
-        : []),
-      ...unitOrder.map((u) => `<button type="button" class="subtab-btn ${state.crossYearUnitFilter === u ? 'active' : ''}" data-cy-unit="${escapeHtml(u)}" style="padding:4px 10px;font-size:11.5px;border:1px solid #cbd5e1;">${escapeHtml(TREASURY_UNIT_NAMES[u] || u)} (${countByU[u]})</button>`),
-    ].join('');
-    pillsEl.querySelectorAll('[data-cy-unit]').forEach((btn) => {
-      btn.addEventListener('click', () => { state.crossYearUnitFilter = btn.dataset.cyUnit; renderAudit(); });
-    });
-  }
-
-  const kindF = document.getElementById('rec-cross-kind-filter')?.value || 'ALL';
-  const yearF = document.getElementById('rec-cross-year-filter')?.value || 'ALL';
-  const searchF = normKey(document.getElementById('rec-cross-search')?.value || '');
-  const yrStr = String(state.activeYear);
-
-  const shownCross = baseScopedCross.filter((v) => {
-    const u = v.u || 'nv1';
-    if (state.crossYearUnitFilter === 'NON_NV1' && u === 'nv1') return false;
-    if (state.crossYearUnitFilter !== 'ALL' && state.crossYearUnitFilter !== 'NON_NV1' && u !== state.crossYearUnitFilter) return false;
-    if (kindF !== 'ALL' && v.kind !== kindF) return false;
-    const isSameYr = String(v.voucherYear || '') === yrStr;
-    if (yearF === 'SAME' && !isSameYr) return false;
-    if (yearF === 'DIFF' && isSameYr) return false;
-    if (searchF && !`${normKey(v.c)} ${normKey(v.n)} ${normKey(v.srcCode)}`.includes(searchF)) return false;
-    return true;
-  }).sort(compareProjectCodeAsc);
-
-  const crossBadge = document.getElementById('rec-cross-badge');
-  const crossTbody = document.getElementById('rec-cross-tbody');
-  const canResolveCy = (canUpload('dtkb') || state.user?.isAdmin) && !OFFLINE;
-  const saveCyBtn = document.getElementById('btn-save-cross-year');
-  if (saveCyBtn) saveCyBtn.classList.toggle('hidden', !canResolveCy);
-  const saveCyOnlyBtn = document.getElementById('btn-cy-save-only');
-  if (saveCyOnlyBtn) saveCyOnlyBtn.classList.toggle('hidden', !canResolveCy);
-  const prevCyBtn = document.getElementById('btn-cy-preview');
-  if (prevCyBtn) prevCyBtn.classList.toggle('hidden', !canResolveCy);
-  const bulkBar = document.getElementById('rec-cross-bulk-bar');
-  if (bulkBar) bulkBar.classList.toggle('hidden', !canResolveCy);
-  const chkAllEl = document.getElementById('rec-cross-chk-all');
-  if (chkAllEl) chkAllEl.checked = false;
-
-  const khvByCodeClient = new Map();
-  (state.projects || []).forEach((p) => {
-    const c = String(p.code || '').trim();
-    if (!c) return;
-    const cur = khvByCodeClient.get(c) || { khv26: 0, khv25: 0 };
-    cur.khv26 += Number(p.khv26) || 0;
-    cur.khv25 += Number(p.khv25) || 0;
-    khvByCodeClient.set(c, cur);
-  });
-
-  if (crossBadge && crossTbody) {
-    crossBadge.textContent = `${shownCross.length} / ${baseScopedCross.length} chứng từ`;
-    crossTbody.innerHTML = shownCross.slice(0, 260).map((v) => {
-      const k = crossYearVoucherKeyClient(v);
-      const dec = state.crossYearDecisions?.[k] || {};
-      const act = dec.action || 'pending';
-      const note = dec.note || '';
-      const isSameYr = String(v.voucherYear || '') === yrStr;
-      const hk = khvByCodeClient.get(String(v.c || '').trim());
-      const defaultApplied = isSameYr || (v.kind === 'DC' && hk && ((hk.khv26 <= 1e-6 && hk.khv25 > 1e-6) || (hk.khv25 > 1e-6 && String(v.voucherYear) === String(state.activeYear - 1))));
-      let statusPill = '<span class="pill pill-slate">Chưa tính</span>';
-      if (act === 'delete') statusPill = '<span class="pill pill-rose">Chờ xóa hẳn</span>';
-      else if (act === 'skip') statusPill = '<span class="pill pill-amber">Không tính</span>';
-      else if (act === 'tt26') statusPill = '<span class="pill pill-emerald">Tính → Năm nay</span>';
-      else if (act === 'tt25') statusPill = '<span class="pill pill-teal">Tính → KHVKD</span>';
-      else if (defaultApplied) statusPill = `<span class="pill pill-sky">${isSameYr ? 'Mặc định: Năm nay' : 'Mặc định: KHVKD'}</span>`;
-      const rowCls = act === 'delete' ? 'row-warn' : (act === 'tt26' || act === 'tt25' ? 'bg-teal-soft' : (act === 'skip' ? 'row-zero-adv' : ''));
-      const signedDisp = v.kind === 'C205a' ? (Number(v.a || 0) > 0 ? -Number(v.a || 0) : Number(v.a || 0)) : Number(v.a || 0);
-      return `<tr class="${rowCls}">
-        <td class="center"><input type="checkbox" class="cy-row-chk" data-cykey="${escapeHtml(k)}" ${canResolveCy ? '' : 'disabled'} /></td>
-        <td class="center"><span class="pill ${v.kind === 'C205a' ? 'pill-amber' : 'pill-indigo'}">${escapeHtml(v.kind)}</span></td>
-        <td class="center mono">${escapeHtml(TREASURY_UNIT_NAMES[v.u || 'nv1'] || v.u || 'NV 1')}</td>
-        <td class="center tabular-nums" style="font-weight:700;">${escapeHtml(v.voucherYear || '—')}</td>
-        <td class="mono">${escapeHtml(v.c || '—')}</td>
-        <td style="font-weight:500;">${escapeHtml(v.n || '')}</td>
-        <td class="center mono">${escapeHtml(v.srcCode || '—')}</td>
-        <td class="num tabular-nums ${signedDisp < 0 ? 'text-rose' : 'text-teal'}" style="font-weight:700;">${fmtNum(signedDisp)}</td>
-        <td class="center">${statusPill}</td>
-        <td><select class="sel inp-sm cy-action-sel" data-cykey="${escapeHtml(k)}" ${canResolveCy ? '' : 'disabled'}>
-          <option value="pending" ${act === 'pending' ? 'selected' : ''}>— Mặc định hệ thống —</option>
-          <option value="tt26" ${act === 'tt26' ? 'selected' : ''}>✅ Chấp nhận → Năm nay (${state.activeYear})</option>
-          <option value="tt25" ${act === 'tt25' ? 'selected' : ''}>✅ Chấp nhận → KHV kéo dài</option>
-          <option value="skip" ${act === 'skip' ? 'selected' : ''}>⏸ Không tính (tạm bỏ qua)</option>
-          <option value="delete" ${act === 'delete' ? 'selected' : ''}>🗑 XÓA HẲN khỏi hệ thống</option>
-        </select></td>
-        <td><input type="text" class="inp inp-sm cy-note-inp" data-cykey="${escapeHtml(k)}" value="${escapeHtml(note)}" placeholder="Ghi chú..." ${canResolveCy ? '' : 'disabled'} style="width:100%;" /></td>
-      </tr>`;
-    }).join('') || `<tr><td colspan="11" class="center text-muted" style="padding:14px;">Không có chứng từ DC / C205a nào khớp bộ lọc hiện tại.</td></tr>`;
-  }
+  renderManualDisbTable();
 
   const sugs = [];
   state.khvRows.forEach((kr) => {
@@ -2472,14 +2379,22 @@ function renderAudit() {
       persistWorkspace(); renderAudit(); showToast(`Đã lưu mã ${code} cho dòng KHV ${row}.`);
     })
   );
+}
 
+function renderManualDisbTable() {
+  const tbody = document.getElementById('rec-manual-tbody');
+  if (!tbody) return;
+  const vc = new Set();
+  (state.c301 || []).forEach((v) => { if (v.c) vc.add(String(v.c).trim()); });
+  (state.f53 || []).forEach((v) => { if (v.c) vc.add(String(v.c).trim()); });
   const q = normKey(document.getElementById('rec-manual-search')?.value || '');
   const fMode = document.getElementById('rec-manual-filter')?.value || 'ALL';
   const canEditManual = (state.user?.isAdmin || canUpload('dtkb') || canUpload('khv')) && !OFFLINE;
   document.getElementById('btn-manual-save')?.classList.toggle('hidden', !canEditManual);
   document.getElementById('btn-manual-preview')?.classList.toggle('hidden', !canEditManual);
 
-  const allManualList = [...getScopedProjects()]
+  const scoped = getScopedProjects();
+  const allManualList = scoped
     .filter((p) => {
       if (fMode === 'MANUAL') return Boolean(p.manualDisb);
       if (fMode === 'NO_VOUCHER') return !(p.code && vc.has(p.code)) && (p.khv25 + p.khv26 > 0 || p.tt25 + p.tt26 > 0);
@@ -2493,10 +2408,11 @@ function renderAudit() {
       return compareProjectCodeAsc(a, b);
     });
 
-  const manualProtCount = getScopedProjects().filter((p) => Boolean(p.manualDisb)).length;
-  document.getElementById('rec-manual-count').textContent = manualProtCount;
+  const manualProtCount = scoped.filter((p) => Boolean(p.manualDisb)).length;
+  const cntEl = document.getElementById('rec-manual-count');
+  if (cntEl) cntEl.textContent = manualProtCount;
   const factorToBase = state.outputUnit / state.baseUnitFactor;
-  document.getElementById('rec-manual-tbody').innerHTML = allManualList.slice(0, 150).map((p) => {
+  tbody.innerHTML = allManualList.slice(0, 150).map((p) => {
     const k = projKey(p), m = getProjectMetrics(p, 'ALL', 'ALL');
     const isProt = Boolean(p.manualDisb);
     const hasVc = Boolean(p.code && vc.has(p.code));
@@ -2517,6 +2433,112 @@ function renderAudit() {
       <td><input type="text" class="inp inp-sm manual-note-sys-inp" value="${escapeHtml(noteVal)}" placeholder="Lý do nhập thủ công..." ${canEditManual ? '' : 'disabled'} style="width:100%;" /></td>
     </tr>`;
   }).join('') || `<tr><td colspan="8" class="center text-muted" style="padding:16px;">Không tìm thấy dự án phù hợp.</td></tr>`;
+}
+
+function renderDcC205aPanel() {
+  const crossTbody = document.getElementById('rec-cross-tbody');
+  if (!crossTbody) return;
+  const allDcC205a = buildAllDcC205aRows();
+  const baseScopedCross = state.activeUnit === 'ALL' ? allDcC205a : allDcC205a.filter((v) => (v.u || 'nv1') === state.activeUnit);
+  const countByU = {};
+  let nonNv1Count = 0;
+  baseScopedCross.forEach((v) => {
+    const u = v.u || 'nv1';
+    countByU[u] = (countByU[u] || 0) + 1;
+    if (u !== 'nv1') nonNv1Count++;
+  });
+  const unitOrder = ['nv1', 'nv3', 'nv4', 'gd1', 'gd2', 'gd3', 'gd4', 'gd5', 'gd6', 'gd7', 'gd8'].filter((u) => countByU[u]);
+  if (state.crossYearUnitFilter !== 'ALL' && state.crossYearUnitFilter !== 'NON_NV1' && !countByU[state.crossYearUnitFilter]) {
+    state.crossYearUnitFilter = 'ALL';
+  }
+
+  const pillsEl = document.getElementById('rec-cross-unit-pills');
+  if (pillsEl) {
+    pillsEl.innerHTML = [
+      `<button type="button" class="subtab-btn ${state.crossYearUnitFilter === 'ALL' ? 'active' : ''}" data-cy-unit="ALL" style="padding:4px 10px;font-size:11.5px;border:1px solid #cbd5e1;">Tất cả (${baseScopedCross.length})</button>`,
+      ...(nonNv1Count > 0 && state.activeUnit === 'ALL'
+        ? [`<button type="button" class="subtab-btn ${state.crossYearUnitFilter === 'NON_NV1' ? 'active' : ''}" data-cy-unit="NON_NV1" style="padding:4px 10px;font-size:11.5px;border:1px solid #f59e0b;color:#b45309;">Ngoài NV 1 (${nonNv1Count})</button>`]
+        : []),
+      ...unitOrder.map((u) => `<button type="button" class="subtab-btn ${state.crossYearUnitFilter === u ? 'active' : ''}" data-cy-unit="${escapeHtml(u)}" style="padding:4px 10px;font-size:11.5px;border:1px solid #cbd5e1;">${escapeHtml(TREASURY_UNIT_NAMES[u] || u)} (${countByU[u]})</button>`),
+    ].join('');
+    pillsEl.querySelectorAll('[data-cy-unit]').forEach((btn) => {
+      btn.addEventListener('click', () => { state.crossYearUnitFilter = btn.dataset.cyUnit; renderDcC205aPanel(); });
+    });
+  }
+
+  const kindF = document.getElementById('rec-cross-kind-filter')?.value || 'ALL';
+  const yearF = document.getElementById('rec-cross-year-filter')?.value || 'ALL';
+  const searchF = normKey(document.getElementById('rec-cross-search')?.value || '');
+  const yrStr = String(state.activeYear);
+
+  const shownCross = baseScopedCross.filter((v) => {
+    const u = v.u || 'nv1';
+    if (state.crossYearUnitFilter === 'NON_NV1' && u === 'nv1') return false;
+    if (state.crossYearUnitFilter !== 'ALL' && state.crossYearUnitFilter !== 'NON_NV1' && u !== state.crossYearUnitFilter) return false;
+    if (kindF !== 'ALL' && v.kind !== kindF) return false;
+    const isSameYr = String(v.voucherYear || '') === yrStr;
+    if (yearF === 'SAME' && !isSameYr) return false;
+    if (yearF === 'DIFF' && isSameYr) return false;
+    if (searchF && !`${normKey(v.c)} ${normKey(v.n)} ${normKey(v.srcCode)}`.includes(searchF)) return false;
+    return true;
+  }).sort(compareProjectCodeAsc);
+
+  const crossBadge = document.getElementById('rec-cross-badge');
+  const canResolveCy = (canUpload('dtkb') || state.user?.isAdmin) && !OFFLINE;
+  document.getElementById('btn-save-cross-year')?.classList.toggle('hidden', !canResolveCy);
+  document.getElementById('btn-cy-save-only')?.classList.toggle('hidden', !canResolveCy);
+  document.getElementById('btn-cy-preview')?.classList.toggle('hidden', !canResolveCy);
+  document.getElementById('rec-cross-bulk-bar')?.classList.toggle('hidden', !canResolveCy);
+  const chkAllEl = document.getElementById('rec-cross-chk-all');
+  if (chkAllEl) chkAllEl.checked = false;
+
+  const khvByCodeClient = new Map();
+  (state.projects || []).forEach((p) => {
+    const c = String(p.code || '').trim();
+    if (!c) return;
+    const cur = khvByCodeClient.get(c) || { khv26: 0, khv25: 0 };
+    cur.khv26 += Number(p.khv26) || 0;
+    cur.khv25 += Number(p.khv25) || 0;
+    khvByCodeClient.set(c, cur);
+  });
+
+  if (crossBadge) crossBadge.textContent = `${shownCross.length} / ${baseScopedCross.length} chứng từ`;
+  crossTbody.innerHTML = shownCross.slice(0, 260).map((v) => {
+    const k = crossYearVoucherKeyClient(v);
+    const dec = state.crossYearDecisions?.[k] || {};
+    const act = dec.action || 'pending';
+    const note = dec.note || '';
+    const isSameYr = String(v.voucherYear || '') === yrStr;
+    const hk = khvByCodeClient.get(String(v.c || '').trim());
+    const defaultApplied = isSameYr || (v.kind === 'DC' && hk && ((hk.khv26 <= 1e-6 && hk.khv25 > 1e-6) || (hk.khv25 > 1e-6 && String(v.voucherYear) === String(state.activeYear - 1))));
+    let statusPill = '<span class="pill pill-slate">Chưa tính</span>';
+    if (act === 'delete') statusPill = '<span class="pill pill-rose">Chờ xóa hẳn</span>';
+    else if (act === 'skip') statusPill = '<span class="pill pill-amber">Không tính</span>';
+    else if (act === 'tt26') statusPill = '<span class="pill pill-emerald">Tính → Năm nay</span>';
+    else if (act === 'tt25') statusPill = '<span class="pill pill-teal">Tính → KHVKD</span>';
+    else if (defaultApplied) statusPill = `<span class="pill pill-sky">${isSameYr ? 'Mặc định: Năm nay' : 'Mặc định: KHVKD'}</span>`;
+    const rowCls = act === 'delete' ? 'row-warn' : (act === 'tt26' || act === 'tt25' ? 'bg-teal-soft' : (act === 'skip' ? 'row-zero-adv' : ''));
+    const signedDisp = v.kind === 'C205a' ? (Number(v.a || 0) > 0 ? -Number(v.a || 0) : Number(v.a || 0)) : Number(v.a || 0);
+    return `<tr class="${rowCls}">
+      <td class="center"><input type="checkbox" class="cy-row-chk" data-cykey="${escapeHtml(k)}" ${canResolveCy ? '' : 'disabled'} /></td>
+      <td class="center"><span class="pill ${v.kind === 'C205a' ? 'pill-amber' : 'pill-indigo'}">${escapeHtml(v.kind)}</span></td>
+      <td class="center mono">${escapeHtml(TREASURY_UNIT_NAMES[v.u || 'nv1'] || v.u || 'NV 1')}</td>
+      <td class="center tabular-nums" style="font-weight:700;">${escapeHtml(v.voucherYear || '—')}</td>
+      <td class="mono">${escapeHtml(v.c || '—')}</td>
+      <td style="font-weight:500;">${escapeHtml(v.n || '')}</td>
+      <td class="center mono">${escapeHtml(v.srcCode || '—')}</td>
+      <td class="num tabular-nums ${signedDisp < 0 ? 'text-rose' : 'text-teal'}" style="font-weight:700;">${fmtNum(signedDisp)}</td>
+      <td class="center">${statusPill}</td>
+      <td><select class="sel inp-sm cy-action-sel" data-cykey="${escapeHtml(k)}" ${canResolveCy ? '' : 'disabled'}>
+        <option value="pending" ${act === 'pending' ? 'selected' : ''}>— Mặc định hệ thống —</option>
+        <option value="tt26" ${act === 'tt26' ? 'selected' : ''}>✅ Chấp nhận → Năm nay (${state.activeYear})</option>
+        <option value="tt25" ${act === 'tt25' ? 'selected' : ''}>✅ Chấp nhận → KHV kéo dài</option>
+        <option value="skip" ${act === 'skip' ? 'selected' : ''}>⏸ Không tính (tạm bỏ qua)</option>
+        <option value="delete" ${act === 'delete' ? 'selected' : ''}>🗑 XÓA HẲN khỏi hệ thống</option>
+      </select></td>
+      <td><input type="text" class="inp inp-sm cy-note-inp" data-cykey="${escapeHtml(k)}" value="${escapeHtml(note)}" placeholder="Ghi chú..." ${canResolveCy ? '' : 'disabled'} style="width:100%;" /></td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="11" class="center text-muted" style="padding:14px;">Không có chứng từ DC / C205a nào khớp bộ lọc hiện tại.</td></tr>`;
 }
 
 function collectManualDisbChanges() {
@@ -4262,6 +4284,7 @@ function rerenderActive() {
       ['tools', 'proc-panel-tools'],
       ['khv-ledger', 'proc-panel-khv-ledger'],
       ['khv-audit', 'proc-panel-khv-audit'],
+      ['dc-c205a', 'proc-panel-dc-c205a'],
       ['coa', 'proc-panel-coa'],
     ];
     if (state.procSub === 'investors') state.procSub = 'khv-ledger';
@@ -4272,6 +4295,7 @@ function rerenderActive() {
     renderProcessStatusCard();
     if (state.procSub === 'khv-ledger') renderKhvLedger();
     if (state.procSub === 'khv-audit') renderAudit();
+    if (state.procSub === 'dc-c205a') renderDcC205aPanel();
     if (state.procSub === 'coa') renderCOA();
   }
   if (state.activeTab === 'demo') renderDemoTab();
@@ -4428,7 +4452,8 @@ function bindEvents() {
   document.getElementById('dash-stack-mode-khv')?.addEventListener('click', () => { state.dashStackMode = 'khv'; renderDashboard(); });
   document.getElementById('dash-stack-mode-rem')?.addEventListener('click', () => { state.dashStackMode = 'rem'; renderDashboard(); });
   document.getElementById('dash-stack-group-other')?.addEventListener('change', (e) => { state.dashGroupOther = Boolean(e.target.checked); renderDashboard(); });
-  document.getElementById('dash-pct-min-khv')?.addEventListener('input', (e) => { state.dashPctMinKhvBillion = Number(e.target.value) || 0; renderDashboard(); });
+  const renderDashboardDeb = debounce(renderDashboard, 180);
+  document.getElementById('dash-pct-min-khv')?.addEventListener('input', (e) => { state.dashPctMinKhvBillion = Number(e.target.value) || 0; renderDashboardDeb(); });
   document.getElementById('btn-clear-src-filter')?.addEventListener('click', () => {
     document.getElementById('dash-source-type').value = 'ALL';
     renderDashboard();
@@ -4473,7 +4498,9 @@ function bindEvents() {
     state.expandedSummaryInvs.clear();
     renderSummary();
   });
-  ['sum-search', 'sum-sort', 'sum-hide-zero'].forEach((id) => { document.getElementById(id).addEventListener('input', renderSummary); document.getElementById(id).addEventListener('change', renderSummary); });
+  const renderSummaryDeb = debounce(renderSummary, 160);
+  document.getElementById('sum-search')?.addEventListener('input', renderSummaryDeb);
+  ['sum-sort', 'sum-hide-zero'].forEach((id) => { document.getElementById(id)?.addEventListener('change', renderSummary); });
   document.querySelectorAll('.hop-tab-btn').forEach((b) => b.addEventListener('click', () => { state.hopView = b.dataset.hopView; renderHop(); }));
   document.getElementById('btn-hop-expand-all')?.addEventListener('click', () => {
     state.collapsedHopInvs.clear();
@@ -4486,8 +4513,9 @@ function bindEvents() {
     });
     renderHop();
   });
+  const renderHopDeb = debounce(renderHop, 180);
   document.getElementById('hop-source-mode').addEventListener('change', renderHop);
-  document.getElementById('hop-report-date').addEventListener('input', renderHop);
+  document.getElementById('hop-report-date').addEventListener('input', renderHopDeb);
   document.getElementById('hop-hide-zero')?.addEventListener('change', renderHop);
 
   // Tab 3 Real-time Date & Filters
@@ -4509,11 +4537,12 @@ function bindEvents() {
       renderAdvances();
     })
   );
-  ['adv-bucket', 'adv-flt-hm', 'adv-flt-ndkt', 'adv-search', 'adv-only-9251', 'adv-show-zero', 'adv-show-source'].forEach((id) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.addEventListener('input', renderAdvances);
-    el.addEventListener('change', renderAdvances);
+  const renderAdvancesDeb = debounce(renderAdvances, 180);
+  ['adv-flt-hm', 'adv-flt-ndkt', 'adv-search'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('input', renderAdvancesDeb);
+  });
+  ['adv-bucket', 'adv-only-9251', 'adv-show-zero', 'adv-show-source'].forEach((id) => {
+    document.getElementById(id)?.addEventListener('change', renderAdvances);
   });
   document.getElementById('adv-reset').addEventListener('click', () => {
     document.getElementById('adv-bucket').value = 'ALL'; document.getElementById('adv-flt-hm').value = '';
@@ -4594,7 +4623,9 @@ function bindEvents() {
   document.getElementById('btn-export-adv').addEventListener('click', exportAdvancesWorkbook);
 
   // Tab 4 Compare & Export (exact integer VND)
-  ['cmp-filter', 'cmp-search'].forEach((id) => { document.getElementById(id).addEventListener('input', renderCompare); document.getElementById(id).addEventListener('change', renderCompare); });
+  const renderCompareDeb = debounce(renderCompare, 160);
+  document.getElementById('cmp-search')?.addEventListener('input', renderCompareDeb);
+  document.getElementById('cmp-filter')?.addEventListener('change', renderCompare);
   document.getElementById('btn-export-cmp').addEventListener('click', () => {
     const isAdmin = Boolean(state.user?.isAdmin);
     const tm = isAdmin ? (state.cmpSources.tabmis || {}) : {};
@@ -4680,8 +4711,9 @@ function bindEvents() {
     exportMultiSheetExcel(sheets, `BCVDT_So_sanh_${state.activeYear}.xlsx`);
     showToast(`Đã xuất bảng so sánh chính xác (Đồng) — ${sheets.length} sheet!`);
   });
-  document.getElementById('rec-manual-search')?.addEventListener('input', renderAudit);
-  document.getElementById('rec-manual-filter')?.addEventListener('change', renderAudit);
+  const renderManualDisbDeb = debounce(renderManualDisbTable, 150);
+  document.getElementById('rec-manual-search')?.addEventListener('input', renderManualDisbDeb);
+  document.getElementById('rec-manual-filter')?.addEventListener('change', renderManualDisbTable);
   document.getElementById('btn-manual-preview')?.addEventListener('click', renderManualDisbPreview);
   document.getElementById('btn-manual-review-close')?.addEventListener('click', () => document.getElementById('manual-review-panel')?.classList.add('hidden'));
   document.getElementById('btn-manual-save')?.addEventListener('click', saveManualDisbChanges);
@@ -4859,7 +4891,8 @@ function bindEvents() {
   ['khv-flt-src', 'khv-flt-inv', 'khv-flt-nocode', 'khv-flt-hidezero'].forEach((id) => {
     document.getElementById(id)?.addEventListener('change', renderKhvLedger);
   });
-  document.getElementById('khv-flt-search')?.addEventListener('input', renderKhvLedger);
+  const renderKhvLedgerDeb = debounce(renderKhvLedger, 180);
+  document.getElementById('khv-flt-search')?.addEventListener('input', renderKhvLedgerDeb);
   document.getElementById('btn-khv-add-qd')?.addEventListener('click', () => openKhvModal('qd'));
   document.getElementById('btn-khv-add-src')?.addEventListener('click', () => openKhvModal('add-src'));
   document.getElementById('btn-khv-add-proj')?.addEventListener('click', () => openKhvModal('add-proj'));
@@ -4885,14 +4918,15 @@ function bindEvents() {
   document.getElementById('btn-khv-modal-cancel')?.addEventListener('click', () => document.getElementById('khv-entry-modal')?.classList.add('hidden'));
   document.getElementById('btn-khv-modal-submit')?.addEventListener('click', submitKhvModal);
 
-  // Tab 6.3 Unified DC & C205a resolver (Xem trước / Lưu nháp / Đồng bộ & Xóa hẳn)
+  // Tab 6.4 Unified DC & C205a resolver (Xem trước / Lưu nháp / Đồng bộ & Xóa hẳn)
+  const renderDcC205aDeb = debounce(renderDcC205aPanel, 150);
   document.getElementById('btn-cy-preview')?.addEventListener('click', renderCrossYearReviewPreview);
   document.getElementById('btn-cy-review-close')?.addEventListener('click', () => document.getElementById('cy-review-panel')?.classList.add('hidden'));
   document.getElementById('btn-cy-save-only')?.addEventListener('click', () => submitCrossYearDecisions({ saveOnly: true }));
   document.getElementById('btn-save-cross-year')?.addEventListener('click', () => submitCrossYearDecisions({ saveOnly: false }));
-  document.getElementById('rec-cross-kind-filter')?.addEventListener('change', renderAudit);
-  document.getElementById('rec-cross-year-filter')?.addEventListener('change', renderAudit);
-  document.getElementById('rec-cross-search')?.addEventListener('input', renderAudit);
+  document.getElementById('rec-cross-kind-filter')?.addEventListener('change', renderDcC205aPanel);
+  document.getElementById('rec-cross-year-filter')?.addEventListener('change', renderDcC205aPanel);
+  document.getElementById('rec-cross-search')?.addEventListener('input', renderDcC205aDeb);
   document.getElementById('rec-cross-chk-all')?.addEventListener('change', (e) => {
     document.querySelectorAll('.cy-row-chk').forEach((c) => { if (!c.disabled) c.checked = e.target.checked; });
   });
