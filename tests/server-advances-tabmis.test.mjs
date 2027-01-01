@@ -581,5 +581,54 @@ test('v2.17 RBAC unit scoping restricts non-NV1 leader/aggregator and all specia
   assert.equal(sThNv1.projects.length, 3);
 });
 
+test('v2.18 processTabmisFiles parses both standard .tsv and HTML-wrapped line-broken .txt (with empty 12th segment, all cap levels, and balance check)', () => {
+  // 1. Standard TSV with BOM, cap=2 and cap=4, and empty 12th segment (...43.)
+  const tsvText = '\uFEFF' + [
+    'Tài khoản\tD.toán\tCam kết chi\tThực tế\tSố dư DT',
+    '01.8211.9251.2.8194062.19.599.292.00000.2261.43.\t1000000000\t50000000\t400000000\t550000000',
+    '01.8211.9251.4.8194062.19.599.292.00000.2261.44.000\t0\t0\t120000000\t-120000000',
+  ].join('\n');
+
+  // 2. HTML/MSHTML-wrapped 8211.txt with line-wrapped numbers, &nbsp;, and empty 12th segment
+  const htmlTxt = `<!DOCTYPE html><html><head><style>.x{color:red}</style></head><body>
+    <table>
+      <tr><td>Ngân quỹ Hiện tại (VND): Tài khoản</td><td>D.toán</td><td>CKC</td><td>Thực tế</td><td>Số dư DT</td></tr>
+      <tr>
+        <td>01.8211.9301.2.7783705.19.599.292.00000.2271.43.</td>
+        <td>0&nbsp;</td>
+        <td>
+          25,000,000
+        </td>
+        <td>
+          300,000,000
+        </td>
+        <td>-325,000,000</td>
+      </tr>
+      <tr>
+        <td>01.1713.9251.2.7783705.19.599.292.00000.2271.44.000</td>
+        <td>0</td><td>0</td><td>100000000</td><td>-99999000</td>
+      </tr>
+    </table>
+  </body></html>`;
+
+  const res = processTabmisFiles([
+    { originalname: '8211_std.tsv', buffer: Buffer.from(tsvText, 'utf8') },
+    { originalname: '8211.txt', buffer: Buffer.from(htmlTxt, 'utf8') },
+  ]);
+
+  assert.equal(res.totalRows, 4);
+  assert.equal(res.nonZeroRows, 4);
+  // Row 4 has (0 - 0 - 100,000,000) - (-99,999,000) = -1,000 (> 1) => 1 mismatch flagged
+  assert.equal(res.balanceMismatchCount, 1);
+  // Both cap=2 and cap=4 preserved on 8194062
+  assert.equal(res.byProject['8194062'].byCap['2'].a8211, 400000000);
+  assert.equal(res.byProject['8194062'].byCap['4'].a8211, 120000000);
+  // HTML-wrapped 7783705 parsed accurately under gd4 (2271)
+  assert.equal(res.byUnitProject['gd4|7783705'].vnd.a8211, 300000000);
+  assert.equal(res.byUnitProject['gd4|7783705'].vnd.a1713, 100000000);
+  assert.equal(res.byUnitProject['gd4|7783705'].vnd.ckc, 25000000);
+  assert.ok(res.xlsxBase64 && res.xlsxBase64.length > 100);
+});
+
 
 

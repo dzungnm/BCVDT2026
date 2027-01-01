@@ -955,12 +955,15 @@
             </div>
 
             <div class="card card-sky section-stack" style="gap:10px;">
-              <div class="row-between"><strong>4. Xử lý &amp; Nạp Tabmis (.tsv) / THBC</strong><span class="pill pill-teal">So sánh đa nguồn</span></div>
+              <div class="row-between"><strong>4. Xử lý &amp; Nạp Tabmis (.tsv / .txt) / THBC</strong><span class="pill pill-teal">So sánh đa nguồn</span></div>
               <div class="grid grid-2">
                 <div class="status-box section-stack" style="gap:8px;">
-                  <strong style="color:#0369a1;">File Tabmis (.tsv / .xlsx)</strong>
-                  <input type="file" id="proc-tabmis-file" accept=".tsv,.txt,.csv,.xlsx,.xls" multiple class="inp" />
-                  <button id="btn-tabmis-apply" class="btn btn-sky" type="button">Xử lý &amp; Xem trước</button>
+                  <strong style="color:#0369a1;">File Tabmis (.tsv / .txt / .xlsx)</strong>
+                  <input type="file" id="proc-tabmis-file" accept=".tsv,.txt,.csv,.html,.htm,.xlsx,.xls" multiple class="inp" />
+                  <div class="row-wrap" style="gap:6px;">
+                    <button id="btn-tabmis-run" class="btn btn-slate" style="flex:1;" type="button">Xử lý &amp; Tải Excel</button>
+                    <button id="btn-tabmis-apply" class="btn btn-sky" type="button">Xử lý &amp; Xem trước</button>
+                  </div>
                 </div>
                 <div class="status-box section-stack" style="gap:8px;">
                   <strong style="color:#b45309;">File THBC (.xlsx / .csv)</strong>
@@ -968,7 +971,7 @@
                   <button id="btn-thbc-apply" class="btn btn-amber" type="button">Xử lý &amp; Xem trước</button>
                 </div>
               </div>
-              <div id="proc-cmp-status" class="status-box">Tách 12 phân đoạn tài khoản Tabmis (1813/1713/8211 &amp; 1466/1416/8956, tách riêng CKC) kèm chi tiết nguồn và nạp đối chiếu THBC.</div>
+              <div id="proc-cmp-status" class="status-box">Tách 12 phân đoạn tài khoản Tabmis (hỗ trợ cả <code>.tsv</code> chuẩn &amp; <code>.txt</code> HTML nhảy dòng; giữ đủ mọi Cấp NS). Chuyên viên dùng <strong>Xử lý &amp; Tải Excel</strong>; Admin/Tổng hợp dùng <strong>Xử lý &amp; Xem trước</strong> để Publish đối chiếu 6 TK.</div>
             </div>
           </div>
 

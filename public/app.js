@@ -4878,9 +4878,18 @@ function bindEvents() {
       showToast('Đã bổ sung cột I!');
     } catch (err) { document.getElementById('proc-tracuu-status').textContent = `❌ ${err.message}`; showToast(err.message, 'error'); }
   });
+  document.getElementById('btn-tabmis-run')?.addEventListener('click', async () => {
+    const r = await runMultiFileUpload('proc-tabmis-file', '/api/process/tabmis?exportOnly=true', 'proc-cmp-status', true);
+    if (r) {
+      const warnTxt = r.balanceMismatchCount ? ` · <span class="text-rose">Lệch đối soát DT: ${r.balanceMismatchCount} dòng</span>` : ' · Đối soát DT khớp 100%';
+      document.getElementById('proc-cmp-status').innerHTML = `✅ Đã tách 12 phân đoạn &amp; tải Excel: <strong>${r.nonZeroRows}/${r.totalRows}</strong> dòng có số (${r.projectCount} mã DA)${warnTxt}.`;
+      appendLog(`Tabmis (tải Excel): ${r.nonZeroRows}/${r.totalRows} dòng, ${r.projectCount} mã DA.`);
+      showToast('Đã chuẩn hóa 12 phân đoạn & tải file Excel Tabmis!');
+    }
+  });
   document.getElementById('btn-tabmis-apply').addEventListener('click', async () => {
-    const r = await runMultiFileUpload('proc-tabmis-file', '/api/process/tabmis', 'proc-cmp-status', true);
-    if (r) { document.getElementById('proc-cmp-status').innerHTML = `✅ Đã xử lý ${r.nonZeroRows}/${r.totalRows} dòng Tabmis (${r.projectCount} mã dự án).`; if (!r.offlineApplied) showUploadPreview(r); else showToast(`Đã nạp ${r.projectCount} mã DA Tabmis (offline)!`); }
+    const r = await runMultiFileUpload('proc-tabmis-file', '/api/process/tabmis', 'proc-cmp-status', false);
+    if (r) { document.getElementById('proc-cmp-status').innerHTML = `✅ Đã xử lý ${r.nonZeroRows}/${r.totalRows} dòng Tabmis (${r.projectCount} mã dự án). Bấm <strong>Ghi nhận (Publish)</strong> để đối chiếu 6 TK.`; if (!r.offlineApplied) showUploadPreview(r); else showToast(`Đã nạp ${r.projectCount} mã DA Tabmis (offline)!`); }
   });
   document.getElementById('btn-thbc-apply').addEventListener('click', async () => {
     const r = await runMultiFileUpload('proc-thbc-file', '/api/process/thbc', 'proc-cmp-status', false, { singleField: 'file' });

@@ -2029,10 +2029,29 @@ export function createAppServer() {
         }
 
         if (p === '/api/process/tabmis') {
-          if (user.isAggregator && !canUserUpload(user, 'tabmis')) return sendJson(req, res, 403, { error: 'Tài khoản Tổng hợp chưa được cấp quyền nạp file Tabmis.' });
+          const exportOnly = String(fields.exportOnly || url.searchParams.get('exportOnly') || '').toLowerCase() === 'true';
+          if (!exportOnly && user.isAggregator && !canUserUpload(user, 'tabmis')) {
+            return sendJson(req, res, 403, { error: 'Tài khoản Tổng hợp chưa được cấp quyền nạp file Tabmis.' });
+          }
           const list = files.files || [];
           if (!list.length) return sendJson(req, res, 400, { error: 'Chưa chọn file Tabmis.' });
           const result = processTabmisFiles(list);
+          if (exportOnly) {
+            return sendJson(req, res, 200, {
+              totalRows: result.totalRows,
+              nonZeroRows: result.nonZeroRows,
+              balanceMismatchCount: result.balanceMismatchCount || 0,
+              projectCount: result.projectCount,
+              totalKhvMillion: result.totalKhvMillion,
+              totalTtMillion: result.totalTtMillion,
+              ckcTotalMillion: result.ckcTotalMillion,
+              xlsxBase64: result.xlsxBase64,
+              filename: result.filename,
+              stageId: null,
+              canPublish: false,
+              exportOnly: true,
+            });
+          }
           const unmappedKbnn = Object.values(result.byKbnnSummary || {}).filter((x) => x.unit === 'unknown').map((x) => x.kbnn);
           const preview = {
             type: 'tabmis', title: 'Đối chiếu Tabmis 6 TK (1813/1713/8211 & 1466/1416/8956)', fiscalYear,
@@ -2046,6 +2065,7 @@ export function createAppServer() {
             ],
             warnings: [
               'Công thức chuẩn hóa: Phát sinh TU năm nay = 1713 − |1813| và 1416 − |1466|; Tổng GN = 8211 + (1713 − |1813|) + 8956 + (1416 − |1466|). CKC tách riêng, không cộng vào sổ cái.',
+              ...(result.balanceMismatchCount ? [`Phát hiện ${result.balanceMismatchCount} dòng lệch đối soát (D.toán − CKC − Thực tế ≠ Số dư DT quá ±1đ) — xem cột "Đối soát DT" trong file Excel.`] : []),
               ...(unmappedKbnn.length ? [`Phát hiện mã KBNN chưa cấu hình đơn vị: ${unmappedKbnn.join(', ')}.`] : []),
             ],
           };
@@ -2061,6 +2081,7 @@ export function createAppServer() {
               tabmisMeta: {
                 totalRows: result.totalRows,
                 nonZeroRows: result.nonZeroRows,
+                balanceMismatchCount: result.balanceMismatchCount || 0,
                 totalKhvVnd: result.totalKhvVnd,
                 totalTtVnd: result.totalTtVnd,
                 ckcTotalVnd: result.ckcTotalVnd,
