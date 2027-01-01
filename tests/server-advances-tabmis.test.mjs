@@ -517,5 +517,23 @@ test('v2.14 syncDisbursementsFromVouchers honors explicit accept/skip/delete on 
   assert.equal(p.tt25, 39620.5);
 });
 
+test('v2.15 deleting sole C205a voucher resets stale tt26 to 0 and prunes orphan 0/0/0/0 project while preserving manualDisb projects', () => {
+  const projs = [
+    { unit: 'nv1', code: '7981390', name: 'Di tich La Bang', investor: 'Chưa phân loại CĐT', khv26: 0, khv25: 0, tt26: -0.208, tt25: 0, tt26_dat: -0.208, tt26_khac: 0, src: { dat: -0.208 } },
+    { unit: 'nv1', code: '8181721', name: 'DA Thu cong', investor: 'CĐT A', khv26: 2000, khv25: 0, tt26: 1017.51, tt25: 0, manualDisb: true, src: {} },
+  ];
+  const emptyVouchers = { c301_summary: [], dc_rows: [], c205a_rows: [], cross_year_vouchers: [], cross_year_decisions: {} };
+  const vSync = syncDisbursementsFromVouchers(projs, emptyVouchers, 2026, { mode: 'publish-dtkb' });
+  assert.equal(vSync.resetCount, 1);
+  assert.equal(vSync.projects.find((x) => x.code === '7981390').tt26, 0);
+  assert.equal(vSync.projects.find((x) => x.code === '8181721').tt26, 1017.51);
+
+  const khvLedger = { rows: [{ code: '8181721', total: 2000 }] };
+  const cons = consolidateProjectsByDisbursementUnit(vSync.projects, emptyVouchers, khvLedger, null);
+  assert.equal(cons.prunedCount, 1);
+  assert.equal(cons.projects.find((x) => x.code === '7981390'), undefined);
+  assert.equal(cons.projects.find((x) => x.code === '8181721').tt26, 1017.51);
+});
+
 
 

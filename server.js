@@ -903,8 +903,31 @@ export function consolidateProjectsByDisbursementUnit(projects = [], vouchers = 
     }
   }
 
-  const sortedProjects = [...out, ...noCode].sort(compareProjectCodeAsc);
-  return { projects: sortedProjects, mergedCount, cleanedInvestorCount };
+  const ledgerCodeSet = new Set();
+  for (const ldg of [khvLedger, khvkdLedger]) {
+    for (const r of ldg?.rows || []) {
+      const c = String(r?.code || '').trim();
+      if (c) ledgerCodeSet.add(c);
+    }
+  }
+  const hasLedger = ledgerCodeSet.size > 0;
+  let prunedCount = 0;
+  const cleanedOut = out.filter((p) => {
+    const code = String(p?.code || '').trim();
+    const isAllZero =
+      Math.abs(Number(p.khv26) || 0) <= 1e-6 &&
+      Math.abs(Number(p.khv25) || 0) <= 1e-6 &&
+      Math.abs(Number(p.tt26) || 0) <= 1e-6 &&
+      Math.abs(Number(p.tt25) || 0) <= 1e-6;
+    if (isAllZero && !p.manualDisb && hasLedger && code && !ledgerCodeSet.has(code)) {
+      prunedCount++;
+      return false;
+    }
+    return true;
+  });
+
+  const sortedProjects = [...cleanedOut, ...noCode].sort(compareProjectCodeAsc);
+  return { projects: sortedProjects, mergedCount, cleanedInvestorCount, prunedCount };
 }
 
 export function compareProjectCodeAsc(a, b) {
@@ -2967,6 +2990,7 @@ export function createAppServer() {
 
         chunks.vouchers.cross_year_decisions = nextDecs;
         let syncedCount = 0;
+        let prunedCount = 0;
         if (saveOnly) {
           await fsSet('fiscalDatasets', `${year}_vouchers`, {
             fiscalYear: year, chunkType: 'vouchers', updatedAt: new Date().toISOString(), updatedBy: user.email, payload: JSON.stringify(chunks.vouchers),
@@ -2974,13 +2998,25 @@ export function createAppServer() {
         } else {
           const acCy = await getAccessControl();
           const vSync = syncDisbursementsFromVouchers(chunks.projects.projects || [], chunks.vouchers, year, {
-            mode: 'khv-sync',
+            mode: 'publish-dtkb',
             allowedSources: acCy.allowedReportSources || [...DEFAULT_REPORT_SOURCES],
           });
           const consCy = consolidateProjectsByDisbursementUnit(vSync.projects, chunks.vouchers, chunks.projects.khv_ledger, chunks.projects.khvkd_ledger);
           chunks.projects.projects = consCy.projects;
+          chunks.meta.investors_order = Array.from(new Set([
+            ...consCy.projects.map((pr) => pr.investor),
+            ...(chunks.meta.meta.investor_catalog || []),
+          ].filter((inv) => inv && !isFakeUnitInvestor(inv))));
+          chunks.meta.meta.investor_count = chunks.meta.investors_order.length;
           chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary || [], 'ALL');
-          syncedCount = vSync.syncedCount;
+          const todayIso = new Date().toISOString().slice(0, 10);
+          const snapCy = buildSnapshotEntry(todayIso, `Đồng bộ DC/C205a (${deletedCount} xóa hẳn)`, chunks);
+          if (!Array.isArray(chunks.meta.snapshots)) chunks.meta.snapshots = [];
+          const exIdxCy = chunks.meta.snapshots.findIndex((s) => s.date === todayIso);
+          if (exIdxCy >= 0) chunks.meta.snapshots[exIdxCy] = snapCy;
+          else chunks.meta.snapshots.push(snapCy);
+          syncedCount = (vSync.syncedCount || 0) + (vSync.resetCount || 0);
+          prunedCount = consCy.prunedCount || 0;
           await saveYearChunks(year, chunks, user.email);
         }
         const cnt26 = Object.values(nextDecs).filter((d) => d.action === 'tt26').length;
@@ -2990,9 +3026,9 @@ export function createAppServer() {
           action: saveOnly ? 'SAVE_DRAFT_DC_C205A_VOUCHERS' : 'RESOLVE_DC_C205A_VOUCHERS',
           actorEmail: user.email, actorRole: user.role, fiscalYear: year,
           target: `fiscalDatasets/${year}_vouchers`,
-          summary: `${saveOnly ? 'Lưu nháp' : 'Chốt & đồng bộ'} chứng từ DC/C205a: ${cnt26} vào năm nay, ${cnt25} vào KHV kéo dài, ${cntSkip} bỏ qua, ${deletedCount} đã xóa hẳn${saveOnly ? '' : ` (đồng bộ ${syncedCount} DA)`}, backup: ${backupId || 'none'}`,
+          summary: `${saveOnly ? 'Lưu nháp' : 'Chốt & đồng bộ'} chứng từ DC/C205a: ${cnt26} vào năm nay, ${cnt25} vào KHV kéo dài, ${cntSkip} bỏ qua, ${deletedCount} đã xóa hẳn${saveOnly ? '' : ` (cập nhật ${syncedCount} DA${prunedCount ? `, gỡ ${prunedCount} DA rỗng` : ''})`}, backup: ${backupId || 'none'}`,
         });
-        return sendJson(req, res, 200, { ok: true, saveOnly, backupId, decisions: nextDecs, appliedCount: changed, deletedCount, syncedCount });
+        return sendJson(req, res, 200, { ok: true, saveOnly, backupId, decisions: nextDecs, appliedCount: changed, deletedCount, syncedCount, prunedCount });
       }
 
       if (m === 'PUT' && p === '/api/projects/manual-disb') {
@@ -3034,6 +3070,12 @@ export function createAppServer() {
         }
 
         chunks.meta.source_breakdown = recomputeSourceBreakdown(projList, chunks.vouchers.c301_summary || [], 'ALL');
+        const todayIsoMan = new Date().toISOString().slice(0, 10);
+        const snapMan = buildSnapshotEntry(todayIsoMan, `Cập nhật thủ công ${updatedCount} DA`, chunks);
+        if (!Array.isArray(chunks.meta.snapshots)) chunks.meta.snapshots = [];
+        const exIdxMan = chunks.meta.snapshots.findIndex((s) => s.date === todayIsoMan);
+        if (exIdxMan >= 0) chunks.meta.snapshots[exIdxMan] = snapMan;
+        else chunks.meta.snapshots.push(snapMan);
         await saveYearChunks(year, chunks, user.email);
         await logAudit({
           action: 'UPDATE_MANUAL_DISBURSEMENT',
@@ -3063,7 +3105,7 @@ export function createAppServer() {
         const backupId = await createYearBackup(year, user.email, 'Trước đồng bộ lại báo cáo toàn hệ thống');
         const acSync = await getAccessControl();
         const vSync = syncDisbursementsFromVouchers(chunks.projects.projects || [], chunks.vouchers, year, {
-          mode: 'khv-sync',
+          mode: 'publish-dtkb',
           allowedSources: acSync.allowedReportSources || [...DEFAULT_REPORT_SOURCES],
         });
         const cons = consolidateProjectsByDisbursementUnit(vSync.projects, chunks.vouchers, chunks.projects.khv_ledger, chunks.projects.khvkd_ledger);
@@ -3074,20 +3116,28 @@ export function createAppServer() {
         ].filter((inv) => inv && !isFakeUnitInvestor(inv))));
         chunks.meta.meta.investor_count = chunks.meta.investors_order.length;
         chunks.meta.source_breakdown = recomputeSourceBreakdown(cons.projects, chunks.vouchers.c301_summary || [], 'ALL');
+        const todayIsoSync = new Date().toISOString().slice(0, 10);
+        const snapSync = buildSnapshotEntry(todayIsoSync, 'Đồng bộ lại báo cáo toàn hệ thống', chunks);
+        if (!Array.isArray(chunks.meta.snapshots)) chunks.meta.snapshots = [];
+        const exIdxSync = chunks.meta.snapshots.findIndex((s) => s.date === todayIsoSync);
+        if (exIdxSync >= 0) chunks.meta.snapshots[exIdxSync] = snapSync;
+        else chunks.meta.snapshots.push(snapSync);
+        const totalUpdated = (vSync.syncedCount || 0) + (vSync.resetCount || 0);
         await saveYearChunks(year, chunks, user.email);
         await logAudit({
           action: 'SYNC_REPORTS', actorEmail: user.email, actorRole: user.role, fiscalYear: year,
           target: `fiscalDatasets/${year}_projects`,
-          summary: `Đồng bộ lại báo cáo niên độ ${year}: ${cons.projects.length} DA, khớp chứng từ ${vSync.syncedCount} DA, gộp ${cons.mergedCount} DA trùng (backup: ${backupId || 'none'})`,
+          summary: `Đồng bộ lại báo cáo niên độ ${year}: ${cons.projects.length} DA, khớp chứng từ ${totalUpdated} DA, gộp ${cons.mergedCount} DA trùng, gỡ ${cons.prunedCount || 0} DA rỗng (backup: ${backupId || 'none'})`,
         });
         return sendJson(req, res, 200, {
           ok: true,
           fiscalYear: year,
           backupId,
           projectCount: cons.projects.length,
-          syncedCount: vSync.syncedCount,
+          syncedCount: totalUpdated,
           mergedCount: cons.mergedCount,
-          summary: `Đã đồng bộ lại báo cáo ${year}: ${cons.projects.length} dự án (khớp lại ${vSync.syncedCount} DA).`,
+          prunedCount: cons.prunedCount || 0,
+          summary: `Đã đồng bộ lại báo cáo ${year}: ${cons.projects.length} dự án (cập nhật ${totalUpdated} DA${cons.prunedCount ? `, gỡ ${cons.prunedCount} DA rỗng` : ''}).`,
         });
       }
 
