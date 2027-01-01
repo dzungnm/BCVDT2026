@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { processDTKBFiles, classifySourceCode, DEFAULT_REPORT_SOURCES, buildDcReview, processTabmisFiles, diffVoucherLedger, applyVoucherLedgerMerge, aggregateDtkbVouchers, aggregateGdnVouchers } from '../lib/processors.js';
+import { processDTKBFiles, classifySourceCode, DEFAULT_REPORT_SOURCES, buildDcReview, processTabmisFiles, diffVoucherLedger, applyVoucherLedgerMerge, aggregateDtkbVouchers, aggregateGdnVouchers, isDcDisbursementLoai } from '../lib/processors.js';
 import {
   scopeDatasetForUser,
   normalizeUsersList,
@@ -646,6 +646,35 @@ test('v2.19 processTabmisFiles includes 1417 (advance) and 8957 (payment) in ODA
   assert.equal(v.totalOda, 550000000);  // 400M + 150M
   assert.equal(v.totalTt, 550000000);
   assert.equal(res.odaByProject['nv1|7975392|54'].vnd.totalOda, 550000000);
+});
+
+test('v2.20 aggregateDtkbVouchers includes only Tạm ứng & Thanh toán in DC disbursement and excludes Thu hồi tạm ứng', () => {
+  assert.equal(isDcDisbursementLoai('Tạm ứng'), true);
+  assert.equal(isDcDisbursementLoai('Thanh toán KLHT'), true);
+  assert.equal(isDcDisbursementLoai('Thu hồi tạm ứng'), false);
+  assert.equal(isDcDisbursementLoai('Thu hồi KHV ứng'), false);
+  assert.equal(isDcDisbursementLoai(''), true);
+
+  const vouchers = [
+    { sheet: 'C301', u: 'gd4', c: '7928155', n: 'SVD', s: ['8211', '9301', '2', '7928155', '', '', '', '0', '2271', '49'], y: '2025', amtVnd: 22115741250 },
+    { sheet: 'C301', u: 'gd4', c: '7928155', n: 'SVD', s: ['8211', '9301', '2', '7928155', '', '', '', '0', '2271', '42'], y: '2025', amtVnd: 6872000000 },
+    { sheet: 'C301', u: 'gd4', c: '7928155', n: 'SVD', s: ['8211', '9301', '2', '7928155', '', '', '', '0', '2271', '44'], y: '2025', amtVnd: 2118000000 },
+    { sheet: 'C301', u: 'gd4', c: '7928155', n: 'SVD', s: ['1713', '9251', '2', '7928155', '', '', '', '0', '2271', '44'], y: '2026', amtVnd: 1217258750 },
+    { sheet: 'DC', u: 'gd4', c: '7928155', n: 'SVD', s: ['1713', '9251', '2', '7928155', '', '', '', '0', '2271', '44'], y: '2026', loai: 'Thu hồi tạm ứng', amtVnd: -1217258750 },
+    { sheet: 'DC', u: 'gd4', c: '7928155', n: 'SVD', s: ['1713', '9251', '2', '7928155', '', '', '', '0', '2271', '44'], y: '2026', loai: 'Tạm ứng', amtVnd: -1217258750 },
+    { sheet: 'DC', u: 'gd4', c: '7928155', n: 'SVD', s: ['8211', '9251', '2', '7928155', '', '', '', '0', '2271', '49'], y: '2025', loai: 'Thanh toán KLHT', amtVnd: 1217258750 },
+  ];
+  const agg = aggregateDtkbVouchers(vouchers);
+  assert.equal(agg.dcExcludedCount, 1);
+  assert.equal(agg.dcRows.length, 2);
+  const proj = [{ unit: 'gd4', code: '7928155', name: 'SVD', investor: 'Ban Bắc', khv25: 32323, khv26: 0, tt25: 0, tt26: 0, src: {} }];
+  const synced = syncDisbursementsFromVouchers(proj, { c301_summary: agg.c301Summary, dc_rows: agg.dcRows, c205a_rows: [], cross_year_vouchers: [], cross_year_decisions: {} }, 2026, { mode: 'publish-dtkb' });
+  const p = synced.projects[0];
+  assert.equal(p.tt25, 32323);
+  assert.equal(p.tt26, 0);
+  assert.equal(p.src.dat, 2118);
+  assert.equal(p.src.duphong, 23333);
+  assert.equal(p.src.xdcb, 6872);
 });
 
 

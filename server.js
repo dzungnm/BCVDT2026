@@ -819,15 +819,21 @@ export function consolidateProjectsByDisbursementUnit(projects = [], vouchers = 
     }
   }
 
-  // Detect which units have real vouchers per code (from c301_summary)
+  // Detect which units have real vouchers per code (c301_summary, dc_rows, c205a_rows, f53_summary)
   const voucherUnitsByCode = new Map();
-  for (const v of vouchers?.c301_summary || []) {
-    const code = String(v?.c || '').trim();
-    const u = v?.u || 'nv1';
-    if (!code) continue;
-    if (!voucherUnitsByCode.has(code)) voucherUnitsByCode.set(code, new Set());
-    voucherUnitsByCode.get(code).add(u);
-  }
+  const addVoucherUnit = (list) => {
+    for (const v of list || []) {
+      const code = String(v?.c || '').trim();
+      const u = v?.u || 'nv1';
+      if (!code || Math.abs(Number(v?.a) || 0) <= 1e-6) continue;
+      if (!voucherUnitsByCode.has(code)) voucherUnitsByCode.set(code, new Set());
+      voucherUnitsByCode.get(code).add(u);
+    }
+  };
+  addVoucherUnit(vouchers?.c301_summary);
+  addVoucherUnit(vouchers?.dc_rows);
+  addVoucherUnit(vouchers?.c205a_rows);
+  addVoucherUnit(vouchers?.f53_summary);
 
   const byCode = new Map();
   const noCode = [];

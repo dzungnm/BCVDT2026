@@ -2510,18 +2510,22 @@ function renderDcC205aPanel() {
     const note = dec.note || '';
     const isSameYr = String(v.voucherYear || '') === yrStr;
     const hk = khvByCodeClient.get(String(v.c || '').trim());
-    const defaultApplied = isSameYr || (v.kind === 'DC' && hk && ((hk.khv26 <= 1e-6 && hk.khv25 > 1e-6) || (hk.khv25 > 1e-6 && String(v.voucherYear) === String(state.activeYear - 1))));
+    const isKdOnly = Boolean(hk && hk.khv26 <= 1e-6 && hk.khv25 > 1e-6);
+    const isCurOnly = Boolean(hk && hk.khv25 <= 1e-6 && hk.khv26 > 1e-6);
+    const hasKdPrevYr = Boolean(hk && hk.khv25 > 1e-6 && String(v.voucherYear) === String(state.activeYear - 1));
+    const defaultApplied = isSameYr || (v.kind === 'DC' && (isKdOnly || hasKdPrevYr));
+    const defaultTarget = isKdOnly ? 'tt25' : (isCurOnly ? 'tt26' : (isSameYr ? 'tt26' : 'tt25'));
     let statusPill = '<span class="pill pill-slate">Chưa tính</span>';
     if (act === 'delete') statusPill = '<span class="pill pill-rose">Chờ xóa hẳn</span>';
     else if (act === 'skip') statusPill = '<span class="pill pill-amber">Không tính</span>';
     else if (act === 'tt26') statusPill = '<span class="pill pill-emerald">Tính → Năm nay</span>';
     else if (act === 'tt25') statusPill = '<span class="pill pill-teal">Tính → KHVKD</span>';
-    else if (defaultApplied) statusPill = `<span class="pill pill-sky">${isSameYr ? 'Mặc định: Năm nay' : 'Mặc định: KHVKD'}</span>`;
+    else if (defaultApplied) statusPill = `<span class="pill pill-sky">${defaultTarget === 'tt25' ? 'Mặc định: KHVKD' : 'Mặc định: Năm nay'}</span>`;
     const rowCls = act === 'delete' ? 'row-warn' : (act === 'tt26' || act === 'tt25' ? 'bg-teal-soft' : (act === 'skip' ? 'row-zero-adv' : ''));
     const signedDisp = v.kind === 'C205a' ? (Number(v.a || 0) > 0 ? -Number(v.a || 0) : Number(v.a || 0)) : Number(v.a || 0);
     return `<tr class="${rowCls}">
       <td class="center"><input type="checkbox" class="cy-row-chk" data-cykey="${escapeHtml(k)}" ${canResolveCy ? '' : 'disabled'} /></td>
-      <td class="center"><span class="pill ${v.kind === 'C205a' ? 'pill-amber' : 'pill-indigo'}">${escapeHtml(v.kind)}</span></td>
+      <td class="center"><span class="pill ${v.kind === 'C205a' ? 'pill-amber' : 'pill-indigo'}">${escapeHtml(v.kind)}</span>${v.loai ? `<div class="text-muted" style="font-size:10px;margin-top:2px;">${escapeHtml(v.loai)}</div>` : ''}</td>
       <td class="center mono">${escapeHtml(TREASURY_UNIT_NAMES[v.u || 'nv1'] || v.u || 'NV 1')}</td>
       <td class="center tabular-nums" style="font-weight:700;">${escapeHtml(v.voucherYear || '—')}</td>
       <td class="mono">${escapeHtml(v.c || '—')}</td>
@@ -3331,6 +3335,7 @@ function buildAllDcC205aRows() {
       n: raw.n || '',
       srcCode: String(raw.srcCode ?? raw.s?.[9] ?? '').trim().replace(/^0+/, ''),
       a: Number(raw.a || 0),
+      loai: raw.loai || '',
     };
     const k = crossYearVoucherKeyClient(row);
     if (seen.has(k)) return;
