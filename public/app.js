@@ -3892,13 +3892,24 @@ function renderRbacTable() {
   tbody.innerHTML = state.rbacDraft.map((u, idx) => {
     const isPrimary = u.email === 'dzungnguyen1703@gmail.com';
     const perms = Array.isArray(u.allowedUploads) ? u.allowedUploads : (u.role === 'admin' ? UPLOAD_TYPE_META.map((m) => m.key) : []);
+    const uList = Array.isArray(u.units) && u.units.length ? u.units : (u.role === 'admin' ? ['ALL'] : ['nv1']);
+    const isFullScope = u.role === 'admin' || uList.includes('ALL') || ((u.role === 'leader' || u.role === 'aggregator') && uList.includes('nv1'));
     let scopeCell = '';
-    if (u.role === 'specialist') {
-      scopeCell = `<input type="text" class="inp inp-sm rbac-edit-units" data-idx="${idx}" value="${escapeHtml((u.units || []).join(','))}" style="width:110px;" />`;
-    } else if (u.role === 'aggregator') {
-      scopeCell = `<div class="perm-chips">${UPLOAD_TYPE_META.map((m) => `<label class="perm-chip"><input type="checkbox" class="rbac-edit-upload" data-idx="${idx}" data-utype="${m.key}" ${perms.includes(m.key) ? 'checked' : ''} />${m.label}</label>`).join('')}</div>`;
+    if (u.role === 'admin') {
+      scopeCell = `<span class="pill pill-emerald">Toàn KV VII (ALL)</span>`;
     } else {
-      scopeCell = `<span class="pill pill-slate">Toàn KV VII (ALL)</span>`;
+      const scopeHint = isFullScope
+        ? `<span class="pill pill-teal" style="font-size:10px;">Xem toàn KV VII</span>`
+        : `<span class="pill pill-amber" style="font-size:10px;">Chỉ xem ĐV đã chọn</span>`;
+      const unitInputHtml = `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:${u.role === 'aggregator' ? '6px' : '0'};">
+        <input type="text" class="inp inp-sm rbac-edit-units" data-idx="${idx}" value="${escapeHtml(uList.join(','))}" placeholder="nv1, nv3, gd4..." style="width:115px;" />
+        ${scopeHint}
+      </div>`;
+      if (u.role === 'aggregator') {
+        scopeCell = unitInputHtml + `<div class="perm-chips">${UPLOAD_TYPE_META.map((m) => `<label class="perm-chip"><input type="checkbox" class="rbac-edit-upload" data-idx="${idx}" data-utype="${m.key}" ${perms.includes(m.key) ? 'checked' : ''} />${m.label}</label>`).join('')}</div>`;
+      } else {
+        scopeCell = unitInputHtml;
+      }
     }
 
     const defaults = ROLE_DEFAULT_TABS[u.role] || ROLE_DEFAULT_TABS.specialist;
@@ -3932,11 +3943,13 @@ function renderRbacTable() {
   tbody.querySelectorAll('.rbac-edit-role').forEach((el) => el.addEventListener('change', (e) => {
     const u = state.rbacDraft[Number(e.target.dataset.idx)];
     u.role = e.target.value;
-    u.units = u.role === 'specialist' ? ['nv1'] : ['ALL'];
     if (u.role === 'admin') {
+      u.units = ['ALL'];
       u.allowedUploads = UPLOAD_TYPE_META.map((m) => m.key);
       u.extraTabs = [];
     } else {
+      const curUnits = Array.isArray(u.units) && u.units.length ? u.units.filter((x) => x !== 'ALL') : [];
+      u.units = curUnits.length ? curUnits : ['nv1'];
       const nextDefaults = ROLE_DEFAULT_TABS[u.role] || ROLE_DEFAULT_TABS.specialist;
       u.extraTabs = (Array.isArray(u.extraTabs) ? u.extraTabs : []).filter((k) => !nextDefaults.includes(k));
       if (u.role === 'aggregator') u.allowedUploads = Array.isArray(u.allowedUploads) && u.allowedUploads.length ? u.allowedUploads : ['khv', 'dtkb'];
@@ -3945,7 +3958,12 @@ function renderRbacTable() {
     renderRbacTable();
   }));
   tbody.querySelectorAll('.rbac-edit-units').forEach((el) => el.addEventListener('change', (e) => {
-    state.rbacDraft[Number(e.target.dataset.idx)].units = e.target.value.split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+    const parsedUnits = e.target.value.split(/[,;\s]+/).map((x) => {
+      const s = x.trim();
+      return s.toUpperCase() === 'ALL' ? 'ALL' : s.toLowerCase();
+    }).filter(Boolean);
+    state.rbacDraft[Number(e.target.dataset.idx)].units = parsedUnits.length ? parsedUnits : ['nv1'];
+    renderRbacTable();
   }));
   tbody.querySelectorAll('.rbac-edit-upload').forEach((el) => el.addEventListener('change', (e) => {
     const u = state.rbacDraft[Number(e.target.dataset.idx)];
@@ -4993,8 +5011,13 @@ function bindEvents() {
   document.getElementById('rbac-new-role').addEventListener('change', (e) => {
     const role = e.target.value;
     const inp = document.getElementById('rbac-new-units');
-    inp.value = role === 'specialist' ? 'nv1' : 'ALL';
-    inp.disabled = role !== 'specialist';
+    if (role === 'admin') {
+      inp.value = 'ALL';
+      inp.disabled = true;
+    } else {
+      if (!inp.value || inp.value.trim().toUpperCase() === 'ALL') inp.value = 'nv1';
+      inp.disabled = false;
+    }
     document.getElementById('rbac-new-uploads-wrap')?.classList.toggle('hidden', role !== 'aggregator');
     renderNewUserExtraTabs(role);
   });
@@ -5005,7 +5028,12 @@ function bindEvents() {
     const unitsRaw = document.getElementById('rbac-new-units').value;
     if (!email.includes('@')) { showToast('Vui lòng nhập email hợp lệ.', 'warn'); return; }
     if (state.rbacDraft.some((u) => u.email === email)) { showToast('Email đã tồn tại trong bảng.', 'warn'); return; }
-    const units = role === 'specialist' ? unitsRaw.split(/[,;\s]+/).map((x) => x.trim().toLowerCase()).filter(Boolean) : ['ALL'];
+    const units = role === 'admin'
+      ? ['ALL']
+      : unitsRaw.split(/[,;\s]+/).map((x) => {
+          const s = x.trim();
+          return s.toUpperCase() === 'ALL' ? 'ALL' : s.toLowerCase();
+        }).filter(Boolean);
     let allowedUploads = [];
     if (role === 'admin') allowedUploads = UPLOAD_TYPE_META.map((m) => m.key);
     else if (role === 'aggregator') {

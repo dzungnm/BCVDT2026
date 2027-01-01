@@ -255,6 +255,16 @@ let accessCache = { data: null, expiresAt: 0 };
 const loginLogThrottle = new Map();
 const normEmail = (e) => String(e || '').trim().toLowerCase();
 
+export function hasFullUnitAccess(user) {
+  if (!user) return false;
+  if (user.isAdmin) return true;
+  const units = Array.isArray(user.units) ? user.units : [];
+  if (units.includes('ALL')) return true;
+  // Riêng Tổng hợp và Lãnh đạo của NV 1 được xem toàn bộ Khu vực VII
+  if ((user.isLeader || user.isAggregator) && units.includes('nv1')) return true;
+  return false;
+}
+
 export function normalizeUsersList(raw) {
   const map = new Map();
   if (raw && Array.isArray(raw.users)) {
@@ -263,8 +273,13 @@ export function normalizeUsersList(raw) {
       if (!email.includes('@')) continue;
       const role = ['admin', 'aggregator', 'leader', 'specialist'].includes(u.role) ? u.role : 'specialist';
       const units = Array.isArray(u.units) && u.units.length
-        ? Array.from(new Set(u.units.map((x) => String(x).trim()).filter((x) => x === 'ALL' || ALL_UNIT_IDS.includes(x))))
-        : (role === 'specialist' ? ['nv1'] : ['ALL']);
+        ? Array.from(new Set(u.units
+            .map((x) => {
+              const s = String(x || '').trim();
+              return s.toUpperCase() === 'ALL' ? 'ALL' : s.toLowerCase();
+            })
+            .filter((x) => x === 'ALL' || ALL_UNIT_IDS.includes(x))))
+        : (role === 'admin' ? ['ALL'] : ['nv1']);
       let allowedUploads = [];
       if (role === 'admin') allowedUploads = [...ALL_UPLOAD_TYPES];
       else if (role === 'aggregator') {
@@ -283,7 +298,7 @@ export function normalizeUsersList(raw) {
         email,
         name: String(u.name || email.split('@')[0]).slice(0, 120),
         role,
-        units: role === 'admin' || role === 'leader' || role === 'aggregator' ? ['ALL'] : (units.length ? units : ['nv1']),
+        units: role === 'admin' ? ['ALL'] : (units.length ? units : ['nv1']),
         allowedUploads,
         extraTabs,
         active: u.active !== false,
@@ -1062,20 +1077,20 @@ export function scopeDatasetForUser(merged, user) {
     tabmisMeta: undefined,
   };
 
-  if (isLeader) {
-    const canViewReconcile = Array.isArray(user.allowedTabs)
-      ? user.allowedTabs.includes('reconcile')
-      : (Array.isArray(user.extraTabs) && user.extraTabs.includes('reconcile'));
-    return {
-      ...baseSanitized,
-      compareNotes: canViewReconcile ? (merged.compareNotes || {}) : {},
-      cross_year_vouchers: canViewReconcile ? (merged.cross_year_vouchers || []) : [],
-      advance_pending: undefined,
-      advance_audit_events: undefined,
-    };
-  }
+  const canViewReconcile = !isLeader || (Array.isArray(user.allowedTabs)
+    ? user.allowedTabs.includes('reconcile')
+    : (Array.isArray(user.extraTabs) && user.extraTabs.includes('reconcile')));
 
-  if (user.isAggregator || (user.units || []).includes('ALL')) {
+  if (hasFullUnitAccess(user)) {
+    if (isLeader) {
+      return {
+        ...baseSanitized,
+        compareNotes: canViewReconcile ? (merged.compareNotes || {}) : {},
+        cross_year_vouchers: canViewReconcile ? (merged.cross_year_vouchers || []) : [],
+        advance_pending: undefined,
+        advance_audit_events: undefined,
+      };
+    }
     return baseSanitized;
   }
 
@@ -1087,7 +1102,7 @@ export function scopeDatasetForUser(merged, user) {
   const c302 = (merged.c302_rows || []).filter((v) => allowed.has(v.u || 'nv1'));
   const c205a = (merged.c205a_rows || []).filter((v) => allowed.has(v.u || 'nv1'));
   const dcRows = (merged.dc_rows || []).filter((v) => allowed.has(v.u || 'nv1'));
-  const crossYearVouchers = (merged.cross_year_vouchers || []).filter((v) => allowed.has(v.u || 'nv1'));
+  const crossYearVouchers = canViewReconcile ? (merged.cross_year_vouchers || []).filter((v) => allowed.has(v.u || 'nv1')) : [];
   const f53 = (merged.f53_summary || []).filter((v) => allowed.has(v.u || 'nv1'));
   const advances = (merged.advance_summary || []).filter((a) => allowed.has(a.unit || 'nv1'));
   const advanceGroups = (merged.advance_groups || []).filter((g) => allowed.has(g.unit || 'nv1'));
@@ -1124,8 +1139,9 @@ export function scopeDatasetForUser(merged, user) {
     advance_summary: advances,
     advance_groups: advanceGroups,
     advance_pending: undefined,
+    advance_audit_events: isLeader ? undefined : merged.advance_audit_events,
     thbc: filterMapByCode(merged.thbc),
-    compareNotes: filterMapByCode(merged.compareNotes),
+    compareNotes: canViewReconcile ? filterMapByCode(merged.compareNotes) : {},
     suggestNotes: merged.suggestNotes || {},
     source_breakdown: recomputeSourceBreakdown(projects, c301, allowNv1 ? 'nv1' : 'ALL'),
   };
@@ -1525,8 +1541,8 @@ export function createAppServer() {
         const chunks = await loadYearChunks(year);
         if (!chunks) return sendJson(req, res, 404, { error: `Không tìm thấy niên độ ${year}.` });
         const proj = (chunks.projects?.projects || []).find((x) => x.code === code);
-        if (user.isSpecialist && !user.units.includes('ALL')) {
-          if (!proj || !user.units.includes(proj.unit || 'nv1')) {
+        if (!hasFullUnitAccess(user)) {
+          if (!proj || !(user.units || []).includes(proj.unit || 'nv1')) {
             return sendJson(req, res, 403, { error: 'Bạn chỉ được ghi chú giải trình cho dự án thuộc đơn vị được phân công.' });
           }
         }

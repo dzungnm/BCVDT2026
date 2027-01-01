@@ -535,5 +535,51 @@ test('v2.15 deleting sole C205a voucher resets stale tt26 to 0 and prunes orphan
   assert.equal(cons.projects.find((x) => x.code === '8181721').tt26, 1017.51);
 });
 
+test('v2.17 RBAC unit scoping restricts non-NV1 leader/aggregator and all specialists to assigned units, while NV1 leader/aggregator sees ALL', () => {
+  const users = normalizeUsersList({
+    users: [
+      { email: 'ld.gd4@test.vn', role: 'leader', units: ['gd4'] },
+      { email: 'th.nv3@test.vn', role: 'aggregator', units: ['nv3'], allowedUploads: ['dtkb'] },
+      { email: 'ld.nv1@test.vn', role: 'leader', units: ['nv1'] },
+      { email: 'th.nv1@test.vn', role: 'aggregator', units: ['nv1'], allowedUploads: ['khv', 'dtkb'] },
+      { email: 'cv.nv1@test.vn', role: 'specialist', units: ['nv1'] },
+    ],
+  });
+  assert.deepEqual(users.find((u) => u.email === 'ld.gd4@test.vn').units, ['gd4']);
+  assert.deepEqual(users.find((u) => u.email === 'th.nv3@test.vn').units, ['nv3']);
+
+  const merged = {
+    meta: { fiscal_year: 2026 },
+    investors_order: ['CĐT A', 'CĐT B', 'CĐT C'],
+    projects: [
+      { unit: 'nv1', code: '1000001', name: 'DA NV1', investor: 'CĐT A', khv26: 100, tt26: 50, khv25: 0, tt25: 0, src: {} },
+      { unit: 'nv3', code: '1000002', name: 'DA NV3', investor: 'CĐT B', khv26: 200, tt26: 80, khv25: 0, tt25: 0, src: {} },
+      { unit: 'gd4', code: '1000003', name: 'DA GD4', investor: 'CĐT C', khv26: 300, tt26: 90, khv25: 0, tt25: 0, src: {} },
+    ],
+    c301_summary: [], c302_rows: [], c205a_rows: [], dc_rows: [], cross_year_vouchers: [], f53_summary: [],
+    advance_summary: [], advance_groups: [], thbc: {}, compareNotes: {}, tabmis: { secret: 1 },
+  };
+
+  // Lãnh đạo PGD 4 -> chỉ thấy PGD 4
+  const sLdGd4 = scopeDatasetForUser(merged, { isLeader: true, units: ['gd4'], allowedTabs: ['dashboard', 'reports', 'advances', 'docs'] });
+  assert.deepEqual(sLdGd4.projects.map((p) => p.unit), ['gd4']);
+  assert.deepEqual(sLdGd4.meta.units.map((u) => u.id), ['gd4']);
+
+  // Tổng hợp NV 3 -> chỉ thấy NV 3
+  const sThNv3 = scopeDatasetForUser(merged, { isAggregator: true, units: ['nv3'] });
+  assert.deepEqual(sThNv3.projects.map((p) => p.unit), ['nv3']);
+  assert.deepEqual(sThNv3.meta.units.map((u) => u.id), ['nv3']);
+
+  // Chuyên viên NV 1 -> chỉ thấy NV 1
+  const sCvNv1 = scopeDatasetForUser(merged, { isSpecialist: true, units: ['nv1'] });
+  assert.deepEqual(sCvNv1.projects.map((p) => p.unit), ['nv1']);
+
+  // Lãnh đạo NV 1 & Tổng hợp NV 1 -> thấy toàn bộ (nv1 + nv3 + gd4)
+  const sLdNv1 = scopeDatasetForUser(merged, { isLeader: true, units: ['nv1'], allowedTabs: ['dashboard', 'reports', 'advances', 'docs'] });
+  assert.equal(sLdNv1.projects.length, 3);
+  const sThNv1 = scopeDatasetForUser(merged, { isAggregator: true, units: ['nv1'] });
+  assert.equal(sThNv1.projects.length, 3);
+});
+
 
 
