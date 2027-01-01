@@ -630,5 +630,23 @@ test('v2.18 processTabmisFiles parses both standard .tsv and HTML-wrapped line-b
   assert.ok(res.xlsxBase64 && res.xlsxBase64.length > 100);
 });
 
+test('v2.19 processTabmisFiles includes 1417 (advance) and 8957 (payment) in ODA formulas and odaByProject', () => {
+  const tsv = [
+    'Tài khoản\tD.toán\tCKC\tThực tế\tSố dư DT',
+    '01.1466.9301.2.7975392.19.599.292.00000.2261.54.000\t0\t0\t-100000000\t100000000',
+    '01.1417.9301.2.7975392.19.599.292.00000.2261.54.000\t0\t0\t250000000\t-250000000',
+    '01.8957.9301.2.7975392.19.599.292.00000.2261.54.000\t0\t0\t400000000\t-400000000',
+  ].join('\n');
+  const res = processTabmisFiles([{ originalname: 'oda_1417_8957.tsv', buffer: Buffer.from(tsv, 'utf8') }]);
+  const v = res.byProject['7975392'].vnd;
+  assert.equal(v.a1466, -100000000);
+  assert.equal(v.a1417, 250000000);
+  assert.equal(v.a8957, 400000000);
+  assert.equal(v.newAdvOda, 150000000); // 250M - |100M|
+  assert.equal(v.totalOda, 550000000);  // 400M + 150M
+  assert.equal(v.totalTt, 550000000);
+  assert.equal(res.odaByProject['nv1|7975392|54'].vnd.totalOda, 550000000);
+});
+
 
 

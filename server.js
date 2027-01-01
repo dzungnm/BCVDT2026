@@ -2054,7 +2054,7 @@ export function createAppServer() {
           }
           const unmappedKbnn = Object.values(result.byKbnnSummary || {}).filter((x) => x.unit === 'unknown').map((x) => x.kbnn);
           const preview = {
-            type: 'tabmis', title: 'Đối chiếu Tabmis 6 TK (1813/1713/8211 & 1466/1416/8956)', fiscalYear,
+            type: 'tabmis', title: 'Đối chiếu Tabmis 8 TK (1813/1713/8211 & 1466/1416/1417/8956/8957)', fiscalYear,
             metrics: [
               { label: 'Dòng đọc được', value: result.totalRows },
               { label: 'Dòng có số dư/phát sinh', value: result.nonZeroRows },
@@ -2064,7 +2064,7 @@ export function createAppServer() {
               { label: 'Số mã KBNN phát hiện', value: Object.keys(result.byKbnnSummary || {}).length },
             ],
             warnings: [
-              'Công thức chuẩn hóa: Phát sinh TU năm nay = 1713 − |1813| và 1416 − |1466|; Tổng GN = 8211 + (1713 − |1813|) + 8956 + (1416 − |1466|). CKC tách riêng, không cộng vào sổ cái.',
+              'Công thức chuẩn hóa: Phát sinh TU năm nay = (1713 − |1813|) + (1416 + 1417 − |1466|); Tổng GN = 8211 + 8956 + 8957 + Phát sinh TU. CKC tách riêng, không cộng vào sổ cái.',
               ...(result.balanceMismatchCount ? [`Phát hiện ${result.balanceMismatchCount} dòng lệch đối soát (D.toán − CKC − Thực tế ≠ Số dư DT quá ±1đ) — xem cột "Đối soát DT" trong file Excel.`] : []),
               ...(unmappedKbnn.length ? [`Phát hiện mã KBNN chưa cấu hình đơn vị: ${unmappedKbnn.join(', ')}.`] : []),
             ],
@@ -2702,14 +2702,31 @@ export function createAppServer() {
           });
         }
 
-        const syncInvestorByCode = (ledgerRows, targetChunks) => {
+        const normNameKey = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, ' ').trim();
+        const syncLedgerEditsEverywhere = (ledgerRows, targetChunks) => {
           const codeInv = new Map();
+          const nameInv = new Map();
+          const nameCode = new Map();
           for (const r of ledgerRows || []) {
-            if (r.code && r.investor && !isFakeUnitInvestor(r.investor)) codeInv.set(r.code, r.investor);
+            const nk = normNameKey(r.name);
+            const hasRealInv = r.investor && !isFakeUnitInvestor(r.investor) && r.investor !== 'Chưa xác định CĐT';
+            if (r.code && hasRealInv) codeInv.set(r.code, r.investor);
+            if (nk && hasRealInv) nameInv.set(nk, r.investor);
+            if (nk && r.code) nameCode.set(nk, r.code);
           }
-          if (!codeInv.size) return;
           for (const p of targetChunks.projects?.projects || []) {
+            const nk = normNameKey(p.name);
+            if (!p.code && nk && nameCode.has(nk)) p.code = nameCode.get(nk);
             if (p.code && codeInv.has(p.code)) p.investor = codeInv.get(p.code);
+            else if (nk && nameInv.has(nk)) p.investor = nameInv.get(nk);
+          }
+          for (const ldg of [targetChunks.projects?.khv_ledger, targetChunks.projects?.khvkd_ledger]) {
+            for (const r of ldg?.rows || []) {
+              const nk = normNameKey(r.name);
+              if (!r.code && nk && nameCode.has(nk)) r.code = nameCode.get(nk);
+              if (r.code && codeInv.has(r.code)) r.investor = codeInv.get(r.code);
+              else if (nk && nameInv.has(nk)) r.investor = nameInv.get(nk);
+            }
           }
           for (const g of targetChunks.advances?.groups || []) {
             if (g.maDA && codeInv.has(g.maDA)) g.investor = codeInv.get(g.maDA);
@@ -2722,17 +2739,22 @@ export function createAppServer() {
         if (ledgerKind === 'khvkd') {
           const appliedKd = applyKhvKdLedgerToProjects(normalizedLedger, chunks.projects.projects || []);
           const vSync = syncDisbursementsFromVouchers(appliedKd.projects, chunks.vouchers, year, {
-            mode: 'khv-sync',
+            mode: 'publish-dtkb',
             allowedSources: acLedger.allowedReportSources || [...DEFAULT_REPORT_SOURCES],
           });
           const cons = consolidateProjectsByDisbursementUnit(vSync.projects, chunks.vouchers, chunks.projects.khv_ledger, normalizedLedger);
           const backupId = await createYearBackup(year, user.email, `Trước lưu Sổ QĐ KHV kéo dài (${body.note || 'Chỉnh sửa trực tiếp'})`);
           chunks.projects.khvkd_ledger = normalizedLedger;
           chunks.projects.projects = cons.projects;
-          syncInvestorByCode(rows, chunks);
+          syncLedgerEditsEverywhere(rows, chunks);
           chunks.meta.investors_order = Array.from(new Set(chunks.projects.projects.map((p) => p.investor).filter((inv) => inv && !isFakeUnitInvestor(inv))));
           chunks.meta.meta.investor_count = chunks.meta.investors_order.length;
           chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary || [], 'ALL');
+          const snapKd = buildSnapshotEntry(reportDate, `Đồng bộ Sổ QĐ KHVKD (${rows.length} dòng)`, chunks);
+          if (!Array.isArray(chunks.meta.snapshots)) chunks.meta.snapshots = [];
+          const exIdxKd = chunks.meta.snapshots.findIndex((s) => s.date === reportDate);
+          if (exIdxKd >= 0) chunks.meta.snapshots[exIdxKd] = snapKd;
+          else chunks.meta.snapshots.push(snapKd);
           chunks.meta.meta.last_uploads.khvkd = {
             filename: chunks.meta.meta.last_uploads.khvkd?.filename || 'Sổ QĐ KHVKD trực tuyến',
             lastNote: body.note ? String(body.note).slice(0, 120) : '',
@@ -2749,7 +2771,7 @@ export function createAppServer() {
             target: `fiscalDatasets/${year}_projects`,
             summary: `Lưu & đồng bộ Sổ QĐ KHVKD ${year} (${rows.length} dòng, tổng ${appliedKd.totalKhv25.toLocaleString('vi-VN')} Trđ) (backup: ${backupId || 'none'})`,
           });
-          return sendJson(req, res, 200, { ok: true, kind: 'khvkd', fiscalYear: year, backupId, totalKhvKd: appliedKd.totalKhv25, ledgerRowCount: rows.length, decisionCount: decisions.length, summary: `Đã đồng bộ Sổ QĐ KHV kéo dài (${rows.length} dòng, tổng ${appliedKd.totalKhv25.toLocaleString('vi-VN')} Trđ).` });
+          return sendJson(req, res, 200, { ok: true, kind: 'khvkd', fiscalYear: year, backupId, totalKhvKd: appliedKd.totalKhv25, ledgerRowCount: rows.length, decisionCount: decisions.length, syncedVoucherCount: (vSync.syncedCount || 0) + (vSync.resetCount || 0), summary: `Đã đồng bộ Sổ QĐ KHV kéo dài (${rows.length} dòng, tổng ${appliedKd.totalKhv25.toLocaleString('vi-VN')} Trđ).` });
         }
 
         const keepExistingKhvKd = body.keepExistingKhvKd !== undefined ? Boolean(body.keepExistingKhvKd) : true;
@@ -2759,7 +2781,7 @@ export function createAppServer() {
         }
 
         const vSync = syncDisbursementsFromVouchers(rb.projects, chunks.vouchers, year, {
-          mode: 'khv-sync',
+          mode: 'publish-dtkb',
           allowedSources: acLedger.allowedReportSources || [...DEFAULT_REPORT_SOURCES],
         });
         const cons = consolidateProjectsByDisbursementUnit(vSync.projects, chunks.vouchers, normalizedLedger, chunks.projects.khvkd_ledger);
@@ -2767,7 +2789,7 @@ export function createAppServer() {
 
         chunks.projects.khv_ledger = normalizedLedger;
         chunks.projects.projects = cons.projects;
-        syncInvestorByCode(rows, chunks);
+        syncLedgerEditsEverywhere(rows, chunks);
         chunks.projects.khv_rows = rows.map((r) => ({
           id: r.id, row: r.row, sheet: 'KHV', name: r.name, code: r.code,
           investor: r.investor, src_grp: r.srcCode, unit: r.unit || '', sub_cat: '',
@@ -3141,18 +3163,47 @@ export function createAppServer() {
         if (!chunks) return sendJson(req, res, 404, { error: `Không tìm thấy niên độ ${year}.` });
         const backupId = await createYearBackup(year, user.email, 'Trước đồng bộ lại báo cáo toàn hệ thống');
         const acSync = await getAccessControl();
-        const vSync = syncDisbursementsFromVouchers(chunks.projects.projects || [], chunks.vouchers, year, {
+        let baseProjects = chunks.projects.projects || [];
+        if (chunks.projects.khv_ledger && Array.isArray(chunks.projects.khv_ledger.rows) && chunks.projects.khv_ledger.rows.length > 0) {
+          const rbSync = rebuildProjectsFromLedger(chunks.projects.khv_ledger, baseProjects, { keepExistingKhvKd: true });
+          if (rbSync.totalKhv26 > 0) baseProjects = rbSync.projects;
+        }
+        if (chunks.projects.khvkd_ledger && Array.isArray(chunks.projects.khvkd_ledger.rows) && chunks.projects.khvkd_ledger.rows.length > 0) {
+          const kdSync = applyKhvKdLedgerToProjects(chunks.projects.khvkd_ledger, baseProjects);
+          baseProjects = kdSync.projects;
+        }
+        const vSync = syncDisbursementsFromVouchers(baseProjects, chunks.vouchers, year, {
           mode: 'publish-dtkb',
           allowedSources: acSync.allowedReportSources || [...DEFAULT_REPORT_SOURCES],
         });
         const cons = consolidateProjectsByDisbursementUnit(vSync.projects, chunks.vouchers, chunks.projects.khv_ledger, chunks.projects.khvkd_ledger);
         chunks.projects.projects = cons.projects;
+        // Propagate investor names from khv_ledger & khvkd_ledger to projects and advances
+        const codeInvSync = new Map();
+        for (const ldg of [chunks.projects.khvkd_ledger, chunks.projects.khv_ledger]) {
+          for (const r of ldg?.rows || []) {
+            if (r.code && r.investor && !isFakeUnitInvestor(r.investor) && r.investor !== 'Chưa xác định CĐT') {
+              codeInvSync.set(r.code, r.investor);
+            }
+          }
+        }
+        if (codeInvSync.size) {
+          for (const pr of chunks.projects.projects) {
+            if (pr.code && codeInvSync.has(pr.code)) pr.investor = codeInvSync.get(pr.code);
+          }
+          for (const g of chunks.advances?.groups || []) {
+            if (g.maDA && codeInvSync.has(g.maDA)) g.investor = codeInvSync.get(g.maDA);
+          }
+          for (const s of chunks.advances?.advance_summary || []) {
+            if (s.maDA && codeInvSync.has(s.maDA)) s.investor = codeInvSync.get(s.maDA);
+          }
+        }
         chunks.meta.investors_order = Array.from(new Set([
-          ...cons.projects.map((pr) => pr.investor),
+          ...chunks.projects.projects.map((pr) => pr.investor),
           ...(chunks.meta.meta.investor_catalog || []),
         ].filter((inv) => inv && !isFakeUnitInvestor(inv))));
         chunks.meta.meta.investor_count = chunks.meta.investors_order.length;
-        chunks.meta.source_breakdown = recomputeSourceBreakdown(cons.projects, chunks.vouchers.c301_summary || [], 'ALL');
+        chunks.meta.source_breakdown = recomputeSourceBreakdown(chunks.projects.projects, chunks.vouchers.c301_summary || [], 'ALL');
         const todayIsoSync = new Date().toISOString().slice(0, 10);
         const snapSync = buildSnapshotEntry(todayIsoSync, 'Đồng bộ lại báo cáo toàn hệ thống', chunks);
         if (!Array.isArray(chunks.meta.snapshots)) chunks.meta.snapshots = [];

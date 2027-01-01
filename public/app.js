@@ -2024,8 +2024,8 @@ function renderTabmisOdaCrossCheck() {
     const nguon = tm?.nguon || gd?.nguon || '';
     const v = tm?.vnd || {};
     const a1466 = Math.round(Number(v.a1466) || 0);
-    const a1416 = Math.round(Number(v.a1416) || 0);
-    const a8956 = Math.round(Number(v.a8956) || 0);
+    const a1416 = Math.round((Number(v.a1416) || 0) + (Number(v.a1417) || 0));
+    const a8956 = Math.round((Number(v.a8956) || 0) + (Number(v.a8957) || 0));
     const tmTotal = Math.round(Number(v.totalOda) || 0);
     const gdnVnd = gd ? gd.vnd : 0;
     const cls = classifyVarianceLocal(gdnVnd, tmTotal, 0, '');
@@ -2071,7 +2071,7 @@ function renderTabmisAdvanceCrossCheck() {
     if (!tmByCode.has(code)) tmByCode.set(code, { a1713: 0, a1416: 0, ckc: 0 });
     const t = tmByCode.get(code);
     t.a1713 += Math.round(Number(up.vnd?.a1713) || 0);
-    t.a1416 += Math.round(Number(up.vnd?.a1416) || 0);
+    t.a1416 += Math.round((Number(up.vnd?.a1416) || 0) + (Number(up.vnd?.a1417) || 0));
     t.ckc += Math.round(Number(up.vnd?.ckc) || 0);
   }
 
@@ -2194,9 +2194,9 @@ function renderCompare() {
     if (isAdmin) {
       if (r.tObj) {
         const aPrev = Math.round((Number(r.v?.a1813) || 0) + (Number(r.v?.a1466) || 0));
-        const aCurAdv = Math.round((Number(r.v?.a1713) || 0) + (Number(r.v?.a1416) || 0));
+        const aCurAdv = Math.round((Number(r.v?.a1713) || 0) + (Number(r.v?.a1416) || 0) + (Number(r.v?.a1417) || 0));
         const psTu = Math.round((Number(r.v?.newAdvDom) || 0) + (Number(r.v?.newAdvOda) || 0));
-        const aPay = Math.round((Number(r.v?.a8211) || 0) + (Number(r.v?.a8956) || 0));
+        const aPay = Math.round((Number(r.v?.a8211) || 0) + (Number(r.v?.a8956) || 0) + (Number(r.v?.a8957) || 0));
         const tTot = r.v ? Math.round(Number(r.v.totalTt) || 0) : Math.round((Number(r.tObj.tt) || 0) * 1e6);
         tdTm = `<td class="num" title="${escapeHtml(fmtExactVnd(aPrev))}">${fmtVnd(aPrev)}</td>
           <td class="num" title="${escapeHtml(fmtExactVnd(aCurAdv))}">${fmtVnd(aCurAdv)}</td>
@@ -2983,20 +2983,41 @@ function renderKhvLedger() {
   });
 
   tbody.querySelectorAll('.khv-code-inp').forEach((inp) => {
-    inp.addEventListener('change', (e) => {
+    const syncCodeVal = (e, propagateSiblings) => {
       const rid = e.target.dataset.rid;
       const val = String(e.target.value || '').trim().replace(/\.0$/, '').replace(/\s+/g, '');
-      e.target.value = val;
-      const row = (getActiveKhvLedger().rows || []).find((x) => x.id === rid);
+      if (propagateSiblings) e.target.value = val;
+      const allRows = getActiveKhvLedger().rows || [];
+      const row = allRows.find((x) => x.id === rid);
       if (!row) return;
+      const prevCode = String(row.code || '').trim();
+      const rowNameKey = normKey(row.name || '');
       row.code = val;
       const ok = /^\d{5,12}$/.test(val);
       e.target.classList.toggle('missing', !ok);
       const tr = e.target.closest('tr');
       if (tr) tr.classList.toggle('row-nocode', !ok);
+      if (propagateSiblings && ok) {
+        allRows.forEach((sib) => {
+          if (sib.id === row.id) return;
+          const sameOldCode = prevCode && String(sib.code || '').trim() === prevCode;
+          const sameNameUncoded = rowNameKey && normKey(sib.name || '') === rowNameKey && (!sib.code || sib.code === prevCode);
+          if (sameOldCode || sameNameUncoded) {
+            sib.code = val;
+            const sibInp = tbody.querySelector(`.khv-code-inp[data-rid="${CSS.escape(sib.id)}"]`);
+            if (sibInp) {
+              sibInp.value = val;
+              sibInp.classList.remove('missing');
+              sibInp.closest('tr')?.classList.remove('row-nocode');
+            }
+          }
+        });
+      }
       setKhvDirty(true);
       updateKhvLedgerSummaryDOM();
-    });
+    };
+    inp.addEventListener('input', (e) => syncCodeVal(e, false));
+    inp.addEventListener('change', (e) => syncCodeVal(e, true));
   });
 }
 
@@ -3208,7 +3229,7 @@ async function saveKhvLedger({ saveOnly = false } = {}) {
     return;
   }
   const activeEl = document.activeElement;
-  if (activeEl && (activeEl.classList?.contains('khv-num-inp') || activeEl.classList?.contains('khv-code-inp'))) {
+  if (activeEl && (activeEl.classList?.contains('khv-num-inp') || activeEl.classList?.contains('khv-code-inp') || activeEl.classList?.contains('khv-inv-inp'))) {
     activeEl.blur();
   }
   const btn = document.getElementById(saveOnly ? 'btn-khv-save-only' : 'btn-khv-save-sync');
@@ -4650,7 +4671,7 @@ function bindEvents() {
     const th = state.cmpSources.thbc || {};
     const rnd = (v) => Math.round(Number(v) || 0);
     const hdr = isAdmin
-      ? ['STT', 'Đơn vị', 'Mã DA', 'Tên dự án', '1813/1466 (đ)', '1713/1416 (đ)', 'PS TU (đ)', '8211/8956 (đ)', 'Tabmis Tổng GN (đ)', 'CKC (*) (đ)', 'ĐTKB KHV (đ)', 'ĐTKB GN (đ)', 'THBC KHV (đ)', 'THBC GN (đ)', 'Lệch ĐTKB−TM (đ)', 'Lệch ĐTKB−TH (đ)', 'Trạng thái', 'Phân loại', 'Giải trình']
+      ? ['STT', 'Đơn vị', 'Mã DA', 'Tên dự án', '1813/1466 (đ)', '1713/1416/1417 (đ)', 'PS TU (đ)', '8211/8956/8957 (đ)', 'Tabmis Tổng GN (đ)', 'CKC (*) (đ)', 'ĐTKB KHV (đ)', 'ĐTKB GN (đ)', 'THBC KHV (đ)', 'THBC GN (đ)', 'Lệch ĐTKB−TM (đ)', 'Lệch ĐTKB−TH (đ)', 'Trạng thái', 'Phân loại', 'Giải trình']
       : ['STT', 'Đơn vị', 'Mã DA', 'Tên dự án', 'ĐTKB KHV (đ)', 'ĐTKB GN (đ)', 'THBC KHV (đ)', 'THBC GN (đ)', 'Lệch ĐTKB−TH (đ)', 'Giải trình'];
     const aoa = [hdr];
     getScopedProjects().forEach((p, i) => {
@@ -4666,9 +4687,9 @@ function bindEvents() {
         const t = getTabmisForProjectRow(p, tm);
         const v = t?.vnd || null;
         const aPrev = t ? rnd((v?.a1813 || 0) + (v?.a1466 || 0)) : '';
-        const aCur = t ? rnd((v?.a1713 || 0) + (v?.a1416 || 0)) : '';
+        const aCur = t ? rnd((v?.a1713 || 0) + (v?.a1416 || 0) + (v?.a1417 || 0)) : '';
         const psTu = t ? rnd((v?.newAdvDom || 0) + (v?.newAdvOda || 0)) : '';
-        const aPay = t ? rnd((v?.a8211 || 0) + (v?.a8956 || 0)) : '';
+        const aPay = t ? rnd((v?.a8211 || 0) + (v?.a8956 || 0) + (v?.a8957 || 0)) : '';
         const tTot = t ? (v ? rnd(v.totalTt) : rnd((t.tt || 0) * 1e6)) : '';
         const tCkc = t ? (v ? rnd(v.ckc) : rnd((t.ckc || 0) * 1e6)) : '';
         const tmCls = t ? classifyVarianceLocal(dTtVnd, tTot, tCkc, note?.category || '') : null;
@@ -4683,7 +4704,7 @@ function bindEvents() {
         : { name: 'So_sanh', rows: aoa, headerRows: [0], centerCols: [0, 1, 2], moneyCols: [4, 5, 6, 7, 8], intMoney: true, colWidths: [6, 13, 12, 42, 15, 15, 15, 15, 16, 28], freezeRow: 1, landscape: true },
     ];
     if (isAdmin) {
-      const odaRows = [['Đơn vị', 'Mã DA', 'Nguồn', '1466 (đ)', '1416 (đ)', '8956 (đ)', 'Tổng Tabmis (đ)', 'GDN 9.5 (đ)', 'Chênh lệch GDN−TM (đ)', 'Trạng thái']];
+      const odaRows = [['Đơn vị', 'Mã DA', 'Nguồn', '1466 (đ)', '1416+1417 (đ)', '8956+8957 (đ)', 'Tổng Tabmis (đ)', 'GDN 9.5 (đ)', 'Chênh lệch GDN−TM (đ)', 'Trạng thái']];
       const gdnMap = new Map();
       for (const r of state.f53 || []) {
         const key = `${r.u || 'nv1'}|${String(r.c || '').trim()}|${String(r.t || '').replace(/^0+/, '')}`;
@@ -4697,18 +4718,18 @@ function bindEvents() {
         const tmTot = rnd(v.totalOda);
         const gdnVnd = gdnMap.get(k) || 0;
         const cls = classifyVarianceLocal(gdnVnd, tmTot, 0, '');
-        odaRows.push([unit, maDA, nguon, rnd(v.a1466), rnd(v.a1416), rnd(v.a8956), tmTot, gdnVnd, cls.diffVnd, cls.label]);
+        odaRows.push([unit, maDA, nguon, rnd(v.a1466), rnd((v.a1416 || 0) + (v.a1417 || 0)), rnd((v.a8956 || 0) + (v.a8957 || 0)), tmTot, gdnVnd, cls.diffVnd, cls.label]);
       });
       sheets.push({ name: 'GDN_53_54', rows: odaRows, headerRows: [0], centerCols: [0, 1, 2, 9], moneyCols: [3, 4, 5, 6, 7, 8], intMoney: true, colWidths: [10, 12, 8, 16, 16, 16, 17, 17, 17, 18], freezeRow: 1, landscape: true });
 
-      const crossRows = [['Mã DA', 'Tên DA', 'Tabmis 1713 (2261) (đ)', 'Tabmis 1416 (2261) (đ)', 'CKC (*) (đ)', 'Sổ 3-6-9 NV1 (đ)', 'Chênh lệch 3-6-9−TM (đ)', 'Trạng thái', 'Ghi chú']];
+      const crossRows = [['Mã DA', 'Tên DA', 'Tabmis 1713 (2261) (đ)', 'Tabmis 1416+1417 (2261) (đ)', 'CKC (*) (đ)', 'Sổ 3-6-9 NV1 (đ)', 'Chênh lệch 3-6-9−TM (đ)', 'Trạng thái', 'Ghi chú']];
       const names = new Map();
       (state.projects || []).forEach((p) => { if (p.code && p.name && !names.has(p.code)) names.set(p.code, p.name); });
       const tmA = new Map(), advA = new Map();
       Object.values(state.tabmisUnitProject || {}).forEach((up) => {
         if ((up.unit || '') !== 'nv1' || !up.maDA) return;
         const cur = tmA.get(up.maDA) || { a1713: 0, a1416: 0, ckc: 0 };
-        cur.a1713 += rnd(up.vnd?.a1713); cur.a1416 += rnd(up.vnd?.a1416); cur.ckc += rnd(up.vnd?.ckc);
+        cur.a1713 += rnd(up.vnd?.a1713); cur.a1416 += rnd((up.vnd?.a1416 || 0) + (up.vnd?.a1417 || 0)); cur.ckc += rnd(up.vnd?.ckc);
         tmA.set(up.maDA, cur);
       });
       ((state.advanceGroups?.length ? state.advanceGroups : state.advanceSummary) || []).forEach((g) => {
