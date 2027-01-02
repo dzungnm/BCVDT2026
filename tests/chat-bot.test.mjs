@@ -11,6 +11,19 @@ import {
   getAvailableToolDeclarations,
   executeBotTool,
 } from '../lib/bot-tools.js';
+import {
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_GEMINI_FALLBACK_MODEL,
+  maskSecret,
+  normalizeBotConfig,
+  mergeBotConfigUpdate,
+  sanitizeBotConfigForAdmin,
+  verifySecretHeader,
+  parseTelegramUpdate,
+  parseZaloUpdate,
+  chunkChatMessage,
+  createBotController,
+} from '../lib/chat-bot.js';
 
 test('Task 1: stripVietnameseTones normalizes accented Vietnamese and đ/Đ', () => {
   assert.equal(
@@ -268,3 +281,356 @@ test('Task 2: get_reconcile_summary hard-blocks Tabmis when blockTabmisAlways is
   assert.equal(adminSafeRec.discrepancies[0].diffDtkbMinusThbcMillion, 10);
 });
 
+
+test('Task 3: maskSecret, sanitizeBotConfigForAdmin, and mergeBotConfigUpdate preserve existing secrets when blank or masked', () => {
+  assert.deepEqual(maskSecret(''), { configured: false, masked: '' });
+  const m = maskSecret('AIzaSySuperSecretKey9999');
+  assert.equal(m.configured, true);
+  assert.ok(!m.masked.includes('SuperSecret'));
+  assert.ok(m.masked.startsWith('AIza') && m.masked.endsWith('9999'));
+
+  const initial = normalizeBotConfig({
+    enabled: true,
+    gemini: { apiKey: 'AIzaSyRealKey12345678', model: DEFAULT_GEMINI_MODEL, fallbackModel: DEFAULT_GEMINI_FALLBACK_MODEL },
+    telegram: { enabled: true, botToken: '111222:TG_SECRET_TOKEN', webhookSecret: 'tgsec_abcdef123456' },
+    zalo: { enabled: true, botToken: '333444:ZALO_SECRET_TOKEN', webhookSecret: 'zlsec_abcdef123456' },
+  });
+
+  const sanitized = sanitizeBotConfigForAdmin(initial);
+  const rawStr = JSON.stringify(sanitized);
+  assert.ok(!rawStr.includes('AIzaSyRealKey12345678'), 'raw gemini apiKey leaked');
+  assert.ok(!rawStr.includes('TG_SECRET_TOKEN'), 'raw telegram botToken leaked');
+  assert.ok(!rawStr.includes('ZALO_SECRET_TOKEN'), 'raw zalo botToken leaked');
+  assert.ok(!rawStr.includes('tgsec_abcdef123456'), 'raw telegram webhookSecret leaked');
+  assert.ok(!rawStr.includes('zlsec_abcdef123456'), 'raw zalo webhookSecret leaked');
+  assert.equal(sanitized.gemini.apiKeyStatus.configured, true);
+
+  // Blank or masked update preserves existing secrets
+  const preserved = mergeBotConfigUpdate(
+    initial,
+    {
+      gemini: { apiKey: sanitized.gemini.apiKeyStatus.masked },
+      telegram: { botToken: '' },
+      zalo: { botToken: sanitized.zalo.botTokenStatus.masked },
+    },
+    'admin@gmail.com'
+  );
+  assert.equal(preserved.gemini.apiKey, 'AIzaSyRealKey12345678');
+  assert.equal(preserved.telegram.botToken, '111222:TG_SECRET_TOKEN');
+  assert.equal(preserved.zalo.botToken, '333444:ZALO_SECRET_TOKEN');
+
+  // Explicit clear flag clears secret, new raw key replaces it
+  const updated = mergeBotConfigUpdate(
+    preserved,
+    {
+      gemini: { apiKey: 'AIzaSyNewKey98765432' },
+      telegram: { clearBotToken: true },
+    },
+    'admin@gmail.com'
+  );
+  assert.equal(updated.gemini.apiKey, 'AIzaSyNewKey98765432');
+  assert.equal(updated.telegram.botToken, '');
+});
+
+test('Task 3: verifySecretHeader performs constant-time check and rejects empty/mismatched tokens', () => {
+  assert.equal(verifySecretHeader('abc123456789', 'abc123456789'), true);
+  assert.equal(verifySecretHeader('abc123456780', 'abc123456789'), false);
+  assert.equal(verifySecretHeader('short', 'abc123456789'), false);
+  assert.equal(verifySecretHeader('', 'abc123456789'), false);
+  assert.equal(verifySecretHeader('abc123456789', ''), false);
+});
+
+test('Task 3: parseTelegramUpdate and parseZaloUpdate normalize 1-1 & group payloads, strip @mentions, and classify Zalo zgr-/mismatched chat.id as group', () => {
+  const zaloWrapped = {
+    ok: true,
+    result: {
+      event_name: 'message.text.received',
+      message: {
+        message_id: 'm1',
+        from: { id: 'u1', display_name: 'Lan', is_bot: false },
+        chat: { id: 'zgr-abc123', chat_type: '' },
+        text: '@Bot BCVDT KV7 /id',
+      },
+    },
+  };
+  const zParsed = parseZaloUpdate(zaloWrapped, { displayName: 'Bot BCVDT KV7', accountName: 'bot.bcvdt' });
+  assert.equal(zParsed.platform, 'zalo');
+  assert.equal(zParsed.chatType, 'group');
+  assert.equal(zParsed.chatId, 'zgr-abc123');
+  assert.equal(zParsed.cleanText, '/id');
+  assert.equal(zParsed.command, 'id');
+
+  const zaloBotSelf = parseZaloUpdate({
+    event_name: 'message.text.received',
+    message: {
+      message_id: 'm2',
+      from: { id: 'bot1', display_name: 'Bot', is_bot: true },
+      chat: { id: 'zgr-abc123', chat_type: 'GROUP' },
+      text: 'Hello',
+    },
+  });
+  assert.equal(zaloBotSelf, null);
+
+  const tgUntriggered = parseTelegramUpdate(
+    {
+      update_id: 101,
+      message: {
+        message_id: 5,
+        from: { id: 9, first_name: 'Minh', is_bot: false },
+        chat: { id: -100555, type: 'supergroup', title: 'Nhóm NV1' },
+        text: 'Hôm nay họp mấy giờ nhỉ?',
+      },
+    },
+    'bcvdt_kv7_bot'
+  );
+  assert.equal(tgUntriggered.chatType, 'group');
+  assert.equal(tgUntriggered.isTriggered, false);
+
+  const tgTriggered = parseTelegramUpdate(
+    {
+      update_id: 102,
+      message: {
+        message_id: 6,
+        from: { id: 9, first_name: 'Minh', is_bot: false },
+        chat: { id: -100555, type: 'supergroup', title: 'Nhóm NV1' },
+        text: '/hoi@bcvdt_kv7_bot tiến độ giải ngân',
+      },
+    },
+    'bcvdt_kv7_bot'
+  );
+  assert.equal(tgTriggered.isTriggered, true);
+  assert.equal(tgTriggered.command, 'hoi');
+  assert.equal(tgTriggered.questionText, 'tiến độ giải ngân');
+});
+
+test('Task 3: chunkChatMessage splits long Vietnamese replies cleanly at newlines within 1900 (Zalo) and 3900 (Telegram) chars', () => {
+  const para = '• Dự án giao thông số 1: KHV 100 triệu, giải ngân 80 triệu (80%).\n'.repeat(50);
+  const zaloChunks = chunkChatMessage(para, 1900);
+  assert.ok(zaloChunks.length >= 2);
+  for (const c of zaloChunks) assert.ok(c.length <= 1900 && c.length > 0);
+  assert.equal(zaloChunks.join('\n').replace(/\n+/g, '\n').trim(), para.replace(/\n+/g, '\n').trim());
+
+  const tgChunks = chunkChatMessage('A'.repeat(4500), 3900);
+  assert.equal(tgChunks.length, 2);
+  assert.equal(tgChunks[0].length, 3900);
+  assert.equal(tgChunks[1].length, 600);
+});
+
+function createInMemoryBotEnv(initialCfg = {}, fetchHandler) {
+  const store = new Map();
+  store.set('botConfig/settings', normalizeBotConfig(initialCfg));
+  const audits = [];
+  const ds = makeMockDataset();
+  const users = [
+    { email: 'admin@gmail.com', name: 'Admin', role: 'admin', units: ['ALL'], allowedUploads: ['khv', 'dtkb'], extraTabs: [], active: true },
+    { email: 'tonghop@gmail.com', name: 'Tổng hợp NV1', role: 'aggregator', units: ['nv1'], allowedUploads: ['khv'], extraTabs: [], active: true },
+  ];
+
+  const ctrl = createBotController({
+    fsGet: async (col, id) => (store.has(`${col}/${id}`) ? structuredClone(store.get(`${col}/${id}`)) : null),
+    fsSet: async (col, id, data) => { store.set(`${col}/${id}`, structuredClone(data)); return data; },
+    fsDelete: async (col, id) => { store.delete(`${col}/${id}`); return true; },
+    fsListCollection: async (col) => Array.from(store.entries())
+      .filter(([k]) => k.startsWith(`${col}/`))
+      .map(([k, v]) => ({ id: k.slice(col.length + 1), data: structuredClone(v) })),
+    getAccessControl: async () => ({ users }),
+    loadScopedDatasetForEmail: async (year, boundUser) => ({ year, dataset: ds, availableYears: [2026], boundUser }),
+    logAudit: async (entry) => { audits.push(entry); },
+    fetchImpl: fetchHandler,
+  });
+
+  return { ctrl, store, audits };
+}
+
+test('Task 3: handleWebhook handles Zalo verification ping, rejects bad secret (403), deduplicates retries across RAM+Firestore, and enforces rate limit', async () => {
+  const sent = [];
+  let geminiCalls = 0;
+  const { ctrl } = createInMemoryBotEnv(
+    {
+      enabled: true,
+      gemini: { apiKey: 'AIzaTestKey1234567890' },
+      zalo: { enabled: true, botToken: '999:zalo_tok', botName: 'Bot BCVDT', webhookSecret: 'zalo_secret_123456' },
+      securityPolicy: { rateLimitPerChatPerHour: 2 },
+      approvedChats: [
+        { platform: 'zalo', chatId: 'zgr-room1', chatType: 'group', title: 'Nhóm 1', boundEmail: 'tonghop@gmail.com', defaultYear: 2026, active: true },
+      ],
+    },
+    async (url, init) => {
+      const body = init?.body ? JSON.parse(init.body) : {};
+      if (String(url).includes('generativelanguage.googleapis.com')) {
+        geminiCalls++;
+        return new Response(JSON.stringify({
+          id: `int_${geminiCalls}`,
+          steps: [{ type: 'model_output', content: [{ type: 'text', text: `Trả lời #${geminiCalls}` }] }],
+        }), { status: 200 });
+      }
+      if (String(url).includes('/sendMessage')) sent.push(body);
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 's1' } }), { status: 200 });
+    }
+  );
+
+  // Bad secret -> 403
+  const bad = await ctrl.handleWebhook('zalo', { 'x-bot-api-secret-token': 'wrong' }, {});
+  assert.equal(bad.status, 403);
+
+  // Verification ping (empty body) -> 200 immediately without calling Gemini
+  const ping = await ctrl.handleWebhook('zalo', { 'x-bot-api-secret-token': 'zalo_secret_123456' }, {});
+  assert.equal(ping.status, 200);
+  assert.equal(ping.body.message, 'Success');
+  assert.equal(geminiCalls, 0);
+
+  // Normal message + duplicate retry
+  const msg1 = {
+    event_name: 'message.text.received',
+    message: {
+      message_id: 'dup_001',
+      from: { id: 'user_A', display_name: 'A', is_bot: false },
+      chat: { id: 'zgr-room1', chat_type: 'GROUP' },
+      text: '@Bot BCVDT tổng quan năm nay',
+    },
+  };
+  const r1 = await ctrl.handleWebhook('zalo', { 'x-bot-api-secret-token': 'zalo_secret_123456' }, msg1);
+  const r1Dup = await ctrl.handleWebhook('zalo', { 'x-bot-api-secret-token': 'zalo_secret_123456' }, msg1);
+  assert.equal(r1.status, 200);
+  assert.equal(r1Dup.status, 200);
+  assert.equal(r1Dup.body.dedup, true);
+  assert.equal(geminiCalls, 1);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chat_id, 'zgr-room1'); // NEVER sent to user_A!
+
+  // 2nd message allowed, 3rd hits rateLimitPerChatPerHour = 2
+  await ctrl.handleWebhook('zalo', { 'x-bot-api-secret-token': 'zalo_secret_123456' }, {
+    ...msg1, message: { ...msg1.message, message_id: 'msg_002', text: 'câu 2' },
+  });
+  await ctrl.handleWebhook('zalo', { 'x-bot-api-secret-token': 'zalo_secret_123456' }, {
+    ...msg1, message: { ...msg1.message, message_id: 'msg_003', text: 'câu 3' },
+  });
+  assert.equal(geminiCalls, 2);
+  assert.equal(sent.length, 3);
+  assert.match(sent[2].text, /giới hạn/i);
+});
+
+test('Task 3: handleWebhook runs Gemini Interactions Function Calling loop, falls back on 429, and recovers from expired previous_interaction_id', async () => {
+  const geminiRequests = [];
+  const sent = [];
+  let callIdx = 0;
+
+  const { ctrl, store } = createInMemoryBotEnv(
+    {
+      enabled: true,
+      gemini: { apiKey: 'AIzaTestKey1234567890', model: 'gemini-helium', fallbackModel: 'gemini-3.5-flash-lite' },
+      zalo: { enabled: true, botToken: '999:zalo_tok', botName: 'Bot BCVDT', webhookSecret: 'zalo_secret_123456' },
+      approvedChats: [
+        { platform: 'zalo', chatId: 'zgr-room2', chatType: 'group', title: 'Nhóm 2', boundEmail: 'tonghop@gmail.com', defaultYear: 2026, active: true },
+      ],
+    },
+    async (url, init) => {
+      const body = init?.body ? JSON.parse(init.body) : {};
+      if (String(url).includes('generativelanguage.googleapis.com')) {
+        geminiRequests.push(body);
+        callIdx++;
+        // Call 1: stale previous_interaction_id -> 404
+        if (callIdx === 1) {
+          return new Response(JSON.stringify({ error: { message: 'Interaction not found' } }), { status: 404 });
+        }
+        // Call 2: retried without previous_interaction_id -> rate limit 429 on primary model
+        if (callIdx === 2) {
+          return new Response(JSON.stringify({ error: { message: 'Quota exceeded' } }), { status: 429 });
+        }
+        // Call 3: fallback model requests function_call
+        if (callIdx === 3) {
+          return new Response(JSON.stringify({
+            id: 'int_fc_1',
+            steps: [{ type: 'function_call', id: 'fc_1', name: 'get_overview_kpi', arguments: { year: 2026 } }],
+          }), { status: 200 });
+        }
+        // Call 4: after function_result -> final answer
+        return new Response(JSON.stringify({
+          id: 'int_final_2',
+          steps: [{ type: 'model_output', content: [{ type: 'text', text: 'Tổng KHV 2026 là 1.700 triệu đồng.' }] }],
+        }), { status: 200 });
+      }
+      if (String(url).includes('/sendMessage')) sent.push(body);
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 's2' } }), { status: 200 });
+    }
+  );
+
+  // Pre-seed stale session
+  store.set('botSessions/zalo_zgr-room2', {
+    platform: 'zalo',
+    chatId: 'zgr-room2',
+    lastInteractionId: 'stale_old_id',
+    lastInteractionAt: new Date().toISOString(),
+    boundEmail: 'tonghop@gmail.com',
+    turnCount: 1,
+  });
+
+  const res = await ctrl.handleWebhook('zalo', { 'x-bot-api-secret-token': 'zalo_secret_123456' }, {
+    event_name: 'message.text.received',
+    message: {
+      message_id: 'fc_msg_1',
+      from: { id: 'user_B', display_name: 'B', is_bot: false },
+      chat: { id: 'zgr-room2', chat_type: 'GROUP' },
+      text: 'Tổng KHV năm 2026?',
+    },
+  });
+
+  assert.equal(res.status, 200);
+  assert.equal(geminiRequests.length, 4);
+  assert.equal(geminiRequests[0].previous_interaction_id, 'stale_old_id');
+  assert.equal(geminiRequests[1].previous_interaction_id, undefined);
+  assert.equal(geminiRequests[2].model, 'gemini-3.5-flash-lite');
+  assert.equal(geminiRequests[3].previous_interaction_id, 'int_fc_1');
+  assert.equal(geminiRequests[3].input[0].type, 'function_result');
+  assert.equal(geminiRequests[3].input[0].call_id, 'fc_1');
+  assert.ok(Array.isArray(geminiRequests[3].tools) && geminiRequests[3].tools.length > 0, 'tools must be re-sent on every turn');
+  assert.ok(typeof geminiRequests[3].system_instruction === 'string' && geminiRequests[3].system_instruction.length > 0);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].chat_id, 'zgr-room2');
+  assert.match(sent[0].text, /1\.700/);
+  assert.equal(store.get('botSessions/zalo_zgr-room2').lastInteractionId, 'int_final_2');
+});
+
+test('Task 3: /id records pendingChats and unapproved group stays silent on non-/id text', async () => {
+  const sent = [];
+  const { ctrl, store } = createInMemoryBotEnv(
+    {
+      enabled: true,
+      telegram: { enabled: true, botToken: '111:tg_tok', botUsername: 'bcvdt_kv7_bot', webhookSecret: 'tg_sec_123456' },
+      approvedChats: [],
+    },
+    async (url, init) => {
+      const body = init?.body ? JSON.parse(init.body) : {};
+      if (String(url).includes('/sendMessage')) sent.push(body);
+      return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { status: 200 });
+    }
+  );
+
+  // Unapproved group normal mention -> silent
+  await ctrl.handleWebhook('telegram', { 'x-telegram-bot-api-secret-token': 'tg_sec_123456' }, {
+    update_id: 501,
+    message: {
+      message_id: 1,
+      from: { id: 1, first_name: 'An', is_bot: false },
+      chat: { id: -100999, type: 'supergroup', title: 'Nhóm Lạ' },
+      text: '@bcvdt_kv7_bot báo cáo giải ngân',
+    },
+  });
+  assert.equal(sent.length, 0);
+
+  // Unapproved group /id -> replies with chatId and records in pendingChats
+  await ctrl.handleWebhook('telegram', { 'x-telegram-bot-api-secret-token': 'tg_sec_123456' }, {
+    update_id: 502,
+    message: {
+      message_id: 2,
+      from: { id: 1, first_name: 'An', is_bot: false },
+      chat: { id: -100999, type: 'supergroup', title: 'Nhóm Lạ' },
+      text: '/id@bcvdt_kv7_bot',
+    },
+  });
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].text, /-100999/);
+  const cfg = store.get('botConfig/settings');
+  assert.equal(cfg.pendingChats.length, 1);
+  assert.equal(cfg.pendingChats[0].chatId, '-100999');
+});
