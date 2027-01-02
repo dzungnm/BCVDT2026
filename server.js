@@ -2503,9 +2503,12 @@ export function createAppServer(opts = {}) {
               auxDedupKeys: aux.dedupKeys || [],
               trackedUnits: ['nv1'],
             });
+            const activeAdvRef = chunks.meta?.meta?.advance_ref_date || applied.nextState.baseline?.refDate || `${year}-12-07`;
             chunks.advances = {
               ...applied.nextState,
-              advance_summary: applied.nextState.advanceSummary,
+              advance_summary: Array.isArray(applied.nextState.groups) && applied.nextState.groups.length
+                ? deriveAdvanceSummaryFromGroups(applied.nextState.groups, activeAdvRef, year)
+                : applied.nextState.advanceSummary,
             };
             delete chunks.advances.advanceSummary;
             chunks.meta.meta.advance_group_count = chunks.advances.advance_summary.length;
@@ -3016,7 +3019,54 @@ export function createAppServer(opts = {}) {
         });
       }
 
-      // ---- Advances Manual CĐT, Review Queue Resolution & 1-Year Zero-Balance Purge ----
+      // ---- Advances Manual CĐT, Default RefDate, Review Queue Resolution & 1-Year Zero-Balance Purge ----
+      if (m === 'PUT' && p === '/api/advances/ref-date') {
+        if (!user.isAdmin) {
+          return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được lưu mốc ngày chốt mặc định Dư tạm ứng.' });
+        }
+        const body = JSON.parse((await readBodyBuffer(req, 1024 * 32)).toString('utf8') || '{}');
+        const year = Number(body.fiscalYear || 2026);
+        const refDate = String(body.refDate || '').trim();
+        const mDate = refDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+        if (!year || !mDate) {
+          return sendJson(req, res, 400, { error: 'Ngày chốt không hợp lệ (định dạng YYYY-MM-DD).' });
+        }
+        const dtCheck = new Date(Number(mDate[1]), Number(mDate[2]) - 1, Number(mDate[3]));
+        if (
+          Number.isNaN(dtCheck.getTime()) ||
+          dtCheck.getFullYear() !== Number(mDate[1]) ||
+          dtCheck.getMonth() !== Number(mDate[2]) - 1 ||
+          dtCheck.getDate() !== Number(mDate[3])
+        ) {
+          return sendJson(req, res, 400, { error: 'Ngày chốt không tồn tại trên lịch.' });
+        }
+        const chunks = await loadYearChunks(year);
+        if (!chunks) return sendJson(req, res, 404, { error: `Không tìm thấy niên độ ${year}.` });
+        const prevRef = chunks.meta?.meta?.advance_ref_date || chunks.advances?.baseline?.refDate || `${year}-12-07`;
+        const nowIso = new Date().toISOString();
+        chunks.meta.meta.advance_ref_date = refDate;
+        await fsSet('fiscalDatasets', `${year}_meta`, {
+          fiscalYear: year, chunkType: 'meta', updatedAt: nowIso, updatedBy: user.email, payload: JSON.stringify(chunks.meta),
+        });
+        if (Array.isArray(chunks.advances?.groups) && chunks.advances.groups.length) {
+          chunks.advances.advance_summary = deriveAdvanceSummaryFromGroups(chunks.advances.groups, refDate, year);
+          await fsSet('fiscalDatasets', `${year}_advances`, {
+            fiscalYear: year, chunkType: 'advances', updatedAt: nowIso, updatedBy: user.email, payload: JSON.stringify(chunks.advances),
+          });
+        }
+        await logAudit({
+          action: 'UPDATE_ADVANCE_REF_DATE', actorEmail: user.email, actorRole: user.role, fiscalYear: year,
+          target: `fiscalDatasets/${year}_meta`,
+          summary: `Cập nhật mốc ngày chốt mặc định Dư tạm ứng 3-6-9: ${prevRef} → ${refDate}`,
+        });
+        return sendJson(req, res, 200, {
+          ok: true,
+          fiscalYear: year,
+          refDate,
+          baselineRefDate: chunks.advances?.baseline?.refDate || null,
+        });
+      }
+
       if (m === 'PUT' && p === '/api/advances/investor') {
         if (!canUserUpload(user, 'advances')) {
           return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên hoặc Tổng hợp (quyền Dư tạm ứng) mới được nhập Chủ đầu tư thủ công.' });
@@ -3038,7 +3088,7 @@ export function createAppServer(opts = {}) {
         }
         if (Array.isArray(chunks.advances.groups) && chunks.advances.groups.length) {
           chunks.advances.advance_summary = deriveAdvanceSummaryFromGroups(
-            chunks.advances.groups, chunks.advances.baseline?.refDate || chunks.meta.meta.advance_ref_date || `${year}-12-07`, year
+            chunks.advances.groups, chunks.meta.meta.advance_ref_date || chunks.advances.baseline?.refDate || `${year}-12-07`, year
           );
         } else {
           for (const a of chunks.advances.advance_summary || []) {
@@ -3108,7 +3158,13 @@ export function createAppServer(opts = {}) {
           auxDedupKeys: aux.dedupKeys || [],
           trackedUnits: ['nv1'],
         });
-        chunks.advances = { ...applied.nextState, advance_summary: applied.nextState.advanceSummary };
+        const activeAdvRef = chunks.meta?.meta?.advance_ref_date || applied.nextState.baseline?.refDate || `${year}-12-07`;
+        chunks.advances = {
+          ...applied.nextState,
+          advance_summary: Array.isArray(applied.nextState.groups) && applied.nextState.groups.length
+            ? deriveAdvanceSummaryFromGroups(applied.nextState.groups, activeAdvRef, year)
+            : applied.nextState.advanceSummary,
+        };
         delete chunks.advances.advanceSummary;
         chunks.meta.meta.advance_group_count = chunks.advances.advance_summary.length;
         // Record dismissed IDs in dedupKeys so cumulative DTKB won't resurrect them unintentionally
@@ -3140,7 +3196,7 @@ export function createAppServer(opts = {}) {
         grp.hmTm = hmTm;
         grp.key = `${grp.unit || 'nv1'}|${hmTm.toLowerCase()}|${grp.maNDKT || ''}`;
         chunks.advances.advance_summary = deriveAdvanceSummaryFromGroups(
-          chunks.advances.groups, chunks.advances.baseline?.refDate || chunks.meta.meta.advance_ref_date || `${year}-12-07`, year
+          chunks.advances.groups, chunks.meta.meta.advance_ref_date || chunks.advances.baseline?.refDate || `${year}-12-07`, year
         );
         await fsSet('fiscalDatasets', `${year}_advances`, {
           fiscalYear: year, chunkType: 'advances', updatedAt: new Date().toISOString(), updatedBy: user.email, payload: JSON.stringify(chunks.advances),
@@ -3520,7 +3576,7 @@ export function createAppServer(opts = {}) {
           ...(chunks.advances.auditEvents || []),
         ].slice(0, 200);
         chunks.advances.advance_summary = deriveAdvanceSummaryFromGroups(
-          chunks.advances.groups, chunks.advances.baseline?.refDate || chunks.meta.meta.advance_ref_date || `${year}-12-07`, year
+          chunks.advances.groups, chunks.meta.meta.advance_ref_date || chunks.advances.baseline?.refDate || `${year}-12-07`, year
         );
         await saveYearChunks(year, chunks, user.email);
         await logAudit({

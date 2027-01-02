@@ -1777,15 +1777,24 @@ function renderAdvances() {
 
   document.querySelectorAll('.adv-src-col').forEach((el) => el.classList.toggle('hidden', !showSource));
 
-  const baseRef = state.advanceBaseline?.refDate || state.meta.advance_ref_date || `${yr}-12-07`;
-  document.getElementById('adv-ref-status').textContent = state.advRefDate === baseRef
-    ? `Mốc gốc (${fmtDateVN(parseIsoOrVnDate(baseRef))})`
-    : `Đã tính lại theo mốc ${fmtDateVN(parseIsoOrVnDate(state.advRefDate))}`;
+  const savedRef = state.meta.advance_ref_date || state.advanceBaseline?.refDate || `${yr}-12-07`;
+  const baseRef = state.advanceBaseline?.refDate || savedRef;
+  const isSaved = state.advRefDate === savedRef;
+  document.getElementById('adv-ref-status').textContent = isSaved
+    ? (savedRef === baseRef ? `Mốc gốc (${fmtDateVN(parseIsoOrVnDate(savedRef))})` : `Mốc mặc định (${fmtDateVN(parseIsoOrVnDate(savedRef))})`)
+    : `Đang xem thử ${fmtDateVN(parseIsoOrVnDate(state.advRefDate))} (chưa lưu)`;
+
+  const saveRefBtn = document.getElementById('btn-adv-save-refdate');
+  if (saveRefBtn) {
+    saveRefBtn.classList.toggle('hidden', !state.user?.isAdmin || Boolean(OFFLINE));
+    saveRefBtn.disabled = isSaved;
+    saveRefBtn.textContent = isSaved ? '✓ Đang là mốc mặc định' : '💾 Lưu mốc chốt';
+  }
 
   const basePill = document.getElementById('adv-baseline-pill');
   if (basePill) {
     basePill.textContent = state.advanceBaseline
-      ? `v6: ${fmtExactVnd(state.advanceBaseline.totalOpenVnd)} (${state.advanceBaseline.openGroupCount} còn dư / ${state.advanceBaseline.zeroGroupCount || 0} = 0 · cắt CT > ${state.advanceBaseline.maxVoucherDate})`
+      ? `v6 (${fmtDateVN(parseIsoOrVnDate(state.advanceBaseline.refDate))}): ${fmtExactVnd(state.advanceBaseline.totalOpenVnd)} (${state.advanceBaseline.openGroupCount} còn dư / ${state.advanceBaseline.zeroGroupCount || 0} = 0 · cắt CT > ${state.advanceBaseline.maxVoucherDate})`
       : 'Chưa có mốc gốc v6';
   }
 
@@ -4684,7 +4693,7 @@ async function loadDatasetForYear(year) {
   state.expandedCompare.clear();
   if (Array.isArray(data.snapshots) && data.snapshots.length) state.snapshots = data.snapshots;
   if (state.meta.report_date) state.reportDate = state.meta.report_date;
-  state.advRefDate = state.advanceBaseline?.refDate || state.meta.advance_ref_date || `${year}-12-07`;
+  state.advRefDate = state.meta.advance_ref_date || state.advanceBaseline?.refDate || `${year}-12-07`;
   const advRefEl = document.getElementById('adv-ref-date');
   if (advRefEl) advRefEl.value = state.advRefDate;
   const procAdvRefEl = document.getElementById('proc-adv-refdate');
@@ -4855,6 +4864,32 @@ function bindEvents() {
   document.getElementById('adv-ref-date').addEventListener('change', (e) => {
     if (e.target.value) { state.advRefDate = e.target.value; renderAdvances(); }
   });
+  document.getElementById('btn-adv-save-refdate')?.addEventListener('click', async () => {
+    if (!state.user?.isAdmin || OFFLINE) return;
+    const refDate = document.getElementById('adv-ref-date')?.value || state.advRefDate;
+    if (!refDate) return;
+    const btn = document.getElementById('btn-adv-save-refdate');
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Đang lưu…';
+    try {
+      const res = await apiFetch('/api/advances/ref-date', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fiscalYear: state.activeYear, refDate }),
+      });
+      state.meta.advance_ref_date = res.refDate;
+      state.advRefDate = res.refDate;
+      const procAdvRefEl = document.getElementById('proc-adv-refdate');
+      if (procAdvRefEl) procAdvRefEl.value = res.refDate;
+      renderAdvances();
+      showToast(`Đã lưu mốc chốt mặc định ${fmtDateVN(parseIsoOrVnDate(res.refDate))} cho toàn hệ thống và Bot Chat!`);
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = orig;
+      showToast(err.message, 'error');
+    }
+  });
   document.querySelectorAll('[data-adv-preset]').forEach((btn) =>
     btn.addEventListener('click', () => {
       const p = btn.dataset.advPreset;
@@ -4883,7 +4918,7 @@ function bindEvents() {
     document.getElementById('adv-only-9251').checked = false;
     const sz = document.getElementById('adv-show-zero'); if (sz) sz.checked = false;
     const ss = document.getElementById('adv-show-source'); if (ss) ss.checked = false;
-    state.advRefDate = state.advanceBaseline?.refDate || state.meta.advance_ref_date || `${state.activeYear}-12-07`;
+    state.advRefDate = state.meta.advance_ref_date || state.advanceBaseline?.refDate || `${state.activeYear}-12-07`;
     document.getElementById('adv-ref-date').value = state.advRefDate;
     renderAdvances();
   });

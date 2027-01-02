@@ -1100,3 +1100,24 @@ test('Hotfix #3: parseZaloUpdate recognizes /id across Zalo group @mention varia
   assert.equal(p4.questionText, 'Tiến độ 2026?');
 });
 
+test('Advance default refDate: get_advances_report prefers saved meta.advance_ref_date over advance_baseline.refDate', async () => {
+  const ds = makeMockDataset();
+  ds.advance_baseline = { refDate: '2026-12-07' };
+  ds.meta.advance_ref_date = '2026-12-31';
+
+  const ctx = {
+    boundUser: { email: 'tonghop@gmail.com', isAdmin: false, allowedTabs: ['dashboard', 'reports', 'advances', 'docs'] },
+    securityPolicy: normalizeSecurityPolicy({}),
+    defaultYear: 2026,
+    loadDatasetForYear: async () => ({ year: 2026, dataset: ds, availableYears: [2026] }),
+  };
+
+  const adv = await executeBotTool('get_advances_report', {}, ctx);
+  assert.equal(adv.asOfDate, '2026-12-31');
+
+  // Explicit asOfDate still overrides both
+  const advExplicit = await executeBotTool('get_advances_report', { asOfDate: '2026-12-07' }, ctx);
+  assert.equal(advExplicit.asOfDate, '2026-12-07');
+});
+
+
