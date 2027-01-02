@@ -1549,6 +1549,7 @@
         <button class="admin-tab-btn" data-admin-tab="offline" type="button">3. Xuất Mức 2 (AES-256)</button>
         <button class="admin-tab-btn" data-admin-tab="logs" type="button">4. Nhật ký hoạt động</button>
         <button class="admin-tab-btn" data-admin-tab="sources" type="button">5. Nguồn báo cáo</button>
+        <button class="admin-tab-btn" data-admin-tab="bots" type="button">6. Trợ lý Bot Chat</button>
       </div>
 
       <!-- Admin Tab 1: RBAC Users -->
@@ -1680,6 +1681,176 @@
         <div class="row-between" style="border-top:1px solid #e2e8f0;padding-top:10px;">
           <span class="text-muted" style="font-size:11.5px;">Lưu thay đổi sẽ tự tạo bản sao lưu và đồng bộ lại số liệu niên độ đang mở.</span>
           <button id="btn-save-report-sources" class="btn btn-teal" type="button">✓ Lưu &amp; Đồng bộ lại báo cáo</button>
+        </div>
+      </div>
+
+      <!-- Admin Tab 6: Beginner-Friendly 4-Step Bot Telegram & Zalo Wizard -->
+      <div id="admin-panel-bots" class="section-stack hidden" style="gap:12px;">
+        <!-- Top Status Bar & Emergency Kill Switch -->
+        <div class="card" style="background:#f8fafc;border-color:#cbd5e1;padding:12px;">
+          <div class="row-between" style="gap:10px;flex-wrap:wrap;">
+            <div class="row-wrap" style="gap:8px;align-items:center;" role="status" aria-live="polite">
+              <strong style="font-size:13.5px;">Trạng thái Bot:</strong>
+              <span id="bot-status-gemini" class="pill pill-slate">Gemini AI: Chưa cấu hình</span>
+              <span id="bot-status-tg" class="pill pill-slate">Telegram: Chưa kết nối</span>
+              <span id="bot-status-zalo" class="pill pill-slate">Zalo: Chưa kết nối</span>
+              <span id="bot-status-groups" class="pill pill-indigo">0 nhóm hoạt động</span>
+            </div>
+            <button id="btn-bot-kill-switch" class="btn btn-rose btn-sm" type="button">⛔ Tạm dừng khẩn cấp</button>
+          </div>
+          <div style="margin-top:8px;font-size:11.5px;color:#334155;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:8px 10px;">
+            <strong>🛡 Lưu ý an toàn thông tin (KBNN):</strong> Bot chạy ở chế độ <strong>chỉ đọc</strong> và dùng gói AI miễn phí (Gemini Free Tier). Không đưa thông tin thuộc danh mục mật lên nhóm chat công cộng. Hệ thống đã <strong>khóa cứng Sổ cái Tabmis (8 TK)</strong> và không gửi thông tin cá nhân/chứng từ chi tiết.
+          </div>
+        </div>
+
+        <!-- Bước 1: Chọn dữ liệu & Tài khoản Gmail mặc định -->
+        <div class="card section-stack" style="gap:10px;">
+          <div class="row-between">
+            <strong style="font-size:13.5px;color:#0f766e;">Bước 1. Chọn phạm vi dữ liệu &amp; Tài khoản Gmail phân quyền mặc định</strong>
+            <button id="btn-bot-save-all" class="btn btn-teal btn-sm" type="button">💾 Lưu toàn bộ cấu hình</button>
+          </div>
+          <div class="grid grid-3" style="gap:10px;align-items:end;">
+            <div>
+              <label class="field-lbl" for="bot-default-email">Tài khoản Gmail mặc định cho Bot</label>
+              <select id="bot-default-email" class="sel inp-sm" style="width:100%;"></select>
+            </div>
+            <div>
+              <label class="field-lbl" for="bot-default-year">Niên độ mặc định</label>
+              <input id="bot-default-year" type="number" min="2020" max="2100" value="2026" class="inp inp-sm" style="width:100%;" />
+            </div>
+            <div>
+              <label class="field-lbl" for="bot-pol-rate">Giới hạn câu hỏi / nhóm / giờ</label>
+              <input id="bot-pol-rate" type="number" min="1" max="500" value="30" class="inp inp-sm" style="width:100%;" />
+            </div>
+          </div>
+          <div class="grid grid-2" style="gap:8px;">
+            <label class="chk-lbl" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;">
+              <input id="bot-pol-legal" type="checkbox" checked />
+              <span><strong>Văn bản pháp lý</strong> <span class="text-muted">(NĐ 254, NĐ 347, CV 3545/2888)</span></span>
+            </label>
+            <label class="chk-lbl" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;">
+              <input id="bot-pol-disb" type="checkbox" checked />
+              <span><strong>Tiến độ giải ngân, Dự án &amp; Chủ đầu tư</strong></span>
+            </label>
+            <label class="chk-lbl" style="padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#ffffff;">
+              <input id="bot-pol-adv" type="checkbox" checked />
+              <span><strong>Dư tạm ứng (3–6–9 tháng)</strong></span>
+            </label>
+            <label class="chk-lbl" style="padding:8px 10px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;">
+              <input id="bot-pol-rec" type="checkbox" />
+              <span><strong>Đối chiếu ĐTKB ↔ THBC</strong> <span class="text-muted">(tắt mặc định)</span></span>
+            </label>
+          </div>
+          <div style="font-size:11.5px;color:#0f172a;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:8px;padding:6px 10px;">
+            🔒 <strong>Sổ cái Tabmis (8 TK) &amp; dữ liệu chứng từ chi tiết luôn bị CHẶN trên Bot</strong> (kể cả khi gắn tài khoản Admin).
+          </div>
+        </div>
+
+        <!-- Bước 2: Kết nối AI Gemini -->
+        <div class="card section-stack" style="gap:8px;">
+          <div class="row-between" style="flex-wrap:wrap;gap:6px;">
+            <strong style="font-size:13.5px;color:#0f766e;">Bước 2. Kết nối trí tuệ nhân tạo Gemini (miễn phí từ tài khoản Gmail)</strong>
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="btn btn-light btn-sm">↗ Mở Google AI Studio lấy khóa</a>
+          </div>
+          <div class="text-muted" style="font-size:11.5px;">
+            1) Đăng nhập Google AI Studio bằng chính tài khoản Gmail đã chọn ở Bước 1 → 2) Bấm <strong>Create API key</strong> → 3) Dán chuỗi bắt đầu bằng <code>AIza...</code> vào ô dưới rồi bấm <strong>Lưu &amp; Kiểm tra AI</strong>.
+          </div>
+          <div class="row-wrap" style="gap:8px;align-items:center;">
+            <input id="bot-gemini-key" type="password" autocomplete="new-password" placeholder="Dán Gemini API Key mới (để trống nếu giữ khóa cũ)..." class="inp inp-sm" style="flex:1;min-width:240px;" />
+            <span id="bot-gemini-masked" class="pill pill-slate">Chưa nhập khóa</span>
+            <button id="btn-bot-test-gemini" class="btn btn-teal btn-sm" type="button">✓ Lưu &amp; Kiểm tra AI</button>
+          </div>
+          <div id="bot-gemini-test-msg" class="text-muted" style="font-size:11.5px;" aria-live="polite"></div>
+          <details style="font-size:11.5px;color:#475569;">
+            <summary style="cursor:pointer;font-weight:600;">Tùy chọn nâng cao (không cần chỉnh)</summary>
+            <div class="grid grid-2" style="gap:8px;margin-top:8px;">
+              <div>
+                <label class="field-lbl" for="bot-gemini-model">Model AI chính</label>
+                <input id="bot-gemini-model" type="text" value="gemini-helium" class="inp inp-sm" style="width:100%;" />
+              </div>
+              <div>
+                <label class="field-lbl" for="bot-gemini-fallback">Model AI dự phòng (khi quá tải)</label>
+                <input id="bot-gemini-fallback" type="text" value="gemini-3.5-flash-lite" class="inp inp-sm" style="width:100%;" />
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- Bước 3: Kết nối Telegram & Zalo -->
+        <div class="grid grid-2" style="gap:10px;">
+          <div class="card section-stack" style="gap:8px;">
+            <div class="row-between">
+              <strong style="font-size:13px;color:#0369a1;">Bước 3A. Kết nối Bot Telegram</strong>
+              <label class="chk-lbl" style="font-size:12px;"><input id="bot-tg-enabled" type="checkbox" />Bật Telegram</label>
+            </div>
+            <div class="text-muted" style="font-size:11.5px;">Tạo bot qua <code>@BotFather</code> (lệnh <code>/newbot</code>), bật <code>/setprivacy → Enable</code>, rồi dán Token vào đây:</div>
+            <input id="bot-tg-token" type="password" autocomplete="new-password" placeholder="Dán Mã Bot Telegram (vd: 123456:AAH...)..." class="inp inp-sm" style="width:100%;" />
+            <div class="row-between" style="gap:6px;flex-wrap:wrap;">
+              <span id="bot-tg-status" class="text-muted" style="font-size:11.5px;">Chưa kết nối</span>
+              <button id="btn-bot-connect-tg" class="btn btn-indigo btn-sm" type="button">🔗 Lưu &amp; Tự động kết nối Telegram</button>
+            </div>
+          </div>
+
+          <div class="card section-stack" style="gap:8px;">
+            <div class="row-between">
+              <strong style="font-size:13px;color:#0369a1;">Bước 3B. Kết nối Bot Zalo (miễn phí)</strong>
+              <label class="chk-lbl" style="font-size:12px;"><input id="bot-zalo-enabled" type="checkbox" />Bật Zalo</label>
+            </div>
+            <div class="text-muted" style="font-size:11.5px;">Trên app Zalo tìm OA <strong>Zalo Bot Manager</strong> → <strong>Tạo bot</strong> (bắt đầu bằng <code>Bot </code>). Gói miễn phí: 3.000 tin/tháng, tối đa 3 nhóm (Beta).</div>
+            <input id="bot-zalo-token" type="password" autocomplete="new-password" placeholder="Dán Mã Bot Zalo (dạng bot_id:access_token)..." class="inp inp-sm" style="width:100%;" />
+            <div class="row-between" style="gap:6px;flex-wrap:wrap;">
+              <span id="bot-zalo-status" class="text-muted" style="font-size:11.5px;">Chưa kết nối</span>
+              <button id="btn-bot-connect-zalo" class="btn btn-indigo btn-sm" type="button">🔗 Lưu &amp; Tự động kết nối Zalo</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bước 4: Duyệt nhóm chat & Hỏi thử ngay tại đây -->
+        <div class="card section-stack" style="gap:10px;">
+          <div class="row-between">
+            <div>
+              <strong style="font-size:13.5px;color:#0f766e;">Bước 4. Duyệt nhóm chat được phép dùng Bot</strong>
+              <div class="text-muted" style="font-size:11.5px;">Thêm Bot vào nhóm Telegram hoặc Zalo → gõ <code>/id</code> trong nhóm → bấm <strong>Tải lại</strong> bên dưới rồi bấm <strong>✓ Cho phép</strong>.</div>
+            </div>
+            <button id="btn-bot-refresh" class="btn btn-light btn-sm" type="button">↻ Tải lại danh sách</button>
+          </div>
+
+          <div class="section-stack" style="gap:6px;">
+            <strong style="font-size:12px;color:#b45309;">Nhóm / Tài khoản đang chờ duyệt</strong>
+            <div class="table-wrap-sm">
+              <table class="data-table">
+                <thead><tr><th>Kênh</th><th>Tên nhóm / Người nhắn</th><th>Mã nhóm (Chat ID)</th><th>Gắn tài khoản Gmail</th><th class="center">Thao tác</th></tr></thead>
+                <tbody id="bot-pending-tbody"><tr><td colspan="5" class="center text-muted">Chưa có yêu cầu chờ duyệt. Hãy gõ /id trong nhóm chat.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="section-stack" style="gap:6px;">
+            <strong style="font-size:12px;color:#0f766e;">Nhóm / Tài khoản đã cấp quyền hoạt động</strong>
+            <div class="table-wrap-sm">
+              <table class="data-table">
+                <thead><tr><th>Kênh</th><th>Tên nhóm</th><th>Mã nhóm</th><th>Tài khoản Gmail áp quyền</th><th class="center">Niên độ</th><th class="center">Trạng thái</th><th class="center">Thao tác</th></tr></thead>
+                <tbody id="bot-approved-tbody"><tr><td colspan="7" class="center text-muted">Chưa có nhóm nào được cấp quyền.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Built-in Web Test Chat -->
+          <div class="section-stack" style="border-top:1px solid #e2e8f0;padding-top:10px;gap:8px;">
+            <strong style="font-size:12.5px;color:#334155;">🧪 Hỏi thử Bot ngay tại đây (kiểm tra trước khi mở cho nhóm)</strong>
+            <div class="row-wrap" style="gap:6px;align-items:center;">
+              <label class="field-lbl" for="bot-test-email" style="margin:0;">Giả lập quyền:</label>
+              <select id="bot-test-email" class="sel inp-sm" style="min-width:210px;"></select>
+              <button class="btn btn-light btn-xs bot-sample-q" data-q="Tình hình giải ngân năm 2026 hiện tại đạt bao nhiêu %?" type="button">Mẫu 1: Tiến độ 2026</button>
+              <button class="btn btn-light btn-xs bot-sample-q" data-q="Hồ sơ tạm ứng vốn đầu tư công theo NĐ 254 cần những gì?" type="button">Mẫu 2: Hồ sơ NĐ 254</button>
+              <button class="btn btn-light btn-xs bot-sample-q" data-q="Tổng hợp dư tạm ứng quá hạn từ 9 tháng trở lên?" type="button">Mẫu 3: Dư TU ≥ 9T</button>
+            </div>
+            <div class="row-wrap" style="gap:8px;">
+              <input id="bot-test-question" type="text" placeholder="Nhập câu hỏi thử nghiệm (vd: Top 5 dự án còn tồn KHV lớn nhất?)..." class="inp inp-sm" style="flex:1;min-width:240px;" />
+              <button id="btn-bot-run-test" class="btn btn-teal btn-sm" type="button">▶ Gửi câu hỏi thử</button>
+            </div>
+            <div id="bot-test-output" class="status-box hidden" style="white-space:pre-wrap;font-size:12.5px;line-height:1.5;background:#f8fafc;" aria-live="polite"></div>
+          </div>
         </div>
       </div>
     </div>

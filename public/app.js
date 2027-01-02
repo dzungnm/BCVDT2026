@@ -4207,11 +4207,12 @@ function renderDemoTab() {
 function switchAdminTab(tab) {
   state.adminTab = tab;
   document.querySelectorAll('.admin-tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.adminTab === tab));
-  ['users', 'years', 'offline', 'logs', 'sources'].forEach((t) => document.getElementById(`admin-panel-${t}`)?.classList.toggle('hidden', t !== tab));
+  ['users', 'years', 'offline', 'logs', 'sources', 'bots'].forEach((t) => document.getElementById(`admin-panel-${t}`)?.classList.toggle('hidden', t !== tab));
   if (tab === 'years') { renderAdminYearsTable(); loadAdminBackups(); }
   if (tab === 'offline') document.getElementById('offline-export-year').textContent = String(state.activeYear);
   if (tab === 'logs') loadAdminLogs();
   if (tab === 'sources') renderAdminReportSources();
+  if (tab === 'bots') loadAdminBotConfig();
 }
 
 function getAllDiscoveredSourceCodes() {
@@ -4255,6 +4256,291 @@ async function renderAdminReportSources() {
     </label>`;
   }).join('');
   if (sumEl) sumEl.textContent = `Đang chọn ${activeSet.size} / ${allCodes.length} mã nguồn`;
+}
+
+// ================= ADMIN TAB 6: BOT TELEGRAM & ZALO WIZARD =================
+function getBotActiveRbacUsers() {
+  const list = Array.isArray(state.rbacDraft) && state.rbacDraft.length
+    ? state.rbacDraft
+    : (state.accessControl?.users || []);
+  return list.filter((u) => u && u.active !== false && u.email);
+}
+
+function buildBotEmailOptionsHtml(selectedEmail) {
+  const users = getBotActiveRbacUsers();
+  const sel = String(selectedEmail || '').trim().toLowerCase();
+  const roleNames = { admin: 'Admin', aggregator: 'Tổng hợp', leader: 'Lãnh đạo', specialist: 'Chuyên viên' };
+  const opts = users.map((u) => {
+    const em = String(u.email).toLowerCase();
+    const label = `${u.email} (${roleNames[u.role] || u.role} · ${(u.units || ['nv1']).join(',')})`;
+    return `<option value="${escapeHtml(em)}" ${em === sel ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+  });
+  if (sel && !users.some((u) => String(u.email).toLowerCase() === sel)) {
+    opts.unshift(`<option value="${escapeHtml(sel)}" selected>${escapeHtml(sel)} (chưa có trong RBAC)</option>`);
+  }
+  return opts.join('') || '<option value="">-- Chưa có tài khoản --</option>';
+}
+
+function renderAdminBotPanel(cfg) {
+  if (!cfg) return;
+  state.botConfig = cfg;
+  const pol = cfg.securityPolicy || {};
+  const activeGroups = (cfg.approvedChats || []).filter((c) => c.active !== false).length;
+
+  // Top status pills & emergency kill switch
+  const setPill = (id, text, ok) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = text;
+    el.className = `pill ${ok ? 'pill-emerald' : 'pill-slate'}`;
+  };
+  setPill('bot-status-gemini', cfg.gemini?.apiKeyStatus?.configured ? 'Gemini AI: Đã có khóa' : 'Gemini AI: Chưa cấu hình', cfg.gemini?.apiKeyStatus?.configured);
+  setPill('bot-status-tg', cfg.telegram?.webhookRegistered && cfg.telegram?.enabled ? `Telegram: @${cfg.telegram.botUsername || 'Đã kết nối'}` : 'Telegram: Chưa bật', Boolean(cfg.telegram?.webhookRegistered && cfg.telegram?.enabled));
+  setPill('bot-status-zalo', cfg.zalo?.webhookRegistered && cfg.zalo?.enabled ? `Zalo: ${cfg.zalo.botName || 'Đã kết nối'}` : 'Zalo: Chưa bật', Boolean(cfg.zalo?.webhookRegistered && cfg.zalo?.enabled));
+  const grpPill = document.getElementById('bot-status-groups');
+  if (grpPill) grpPill.textContent = `${activeGroups} nhóm hoạt động`;
+
+  const killBtn = document.getElementById('btn-bot-kill-switch');
+  if (killBtn) {
+    if (cfg.enabled) {
+      killBtn.textContent = '⛔ Tạm dừng khẩn cấp toàn bộ Bot';
+      killBtn.className = 'btn btn-rose btn-sm';
+    } else {
+      killBtn.textContent = '▶ Đang TẠM DỪNG — Bấm để Bật Bot';
+      killBtn.className = 'btn btn-teal btn-sm';
+    }
+  }
+
+  // Bước 1: defaults & data policy
+  const defEmail = cfg.defaultBoundEmail || state.user?.email || '';
+  const defEmailEl = document.getElementById('bot-default-email');
+  if (defEmailEl) defEmailEl.innerHTML = buildBotEmailOptionsHtml(defEmail);
+  const testEmailEl = document.getElementById('bot-test-email');
+  if (testEmailEl) testEmailEl.innerHTML = buildBotEmailOptionsHtml(testEmailEl.value || defEmail);
+
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  const setChk = (id, v) => { const el = document.getElementById(id); if (el) el.checked = Boolean(v); };
+
+  setVal('bot-default-year', String(cfg.defaultYear || state.activeYear || 2026));
+  setVal('bot-pol-rate', String(pol.rateLimitPerChatPerHour || 30));
+  setChk('bot-pol-legal', pol.allowLegalDocs !== false);
+  setChk('bot-pol-disb', pol.allowDisbursement !== false);
+  setChk('bot-pol-adv', pol.allowAdvances !== false);
+  setChk('bot-pol-rec', pol.allowReconcile === true);
+
+  // Bước 2: Gemini (never populate password input with masked value)
+  setVal('bot-gemini-key', '');
+  const gemMask = document.getElementById('bot-gemini-masked');
+  if (gemMask) {
+    if (cfg.gemini?.apiKeyStatus?.configured) {
+      gemMask.textContent = `Đã cấu hình • ${cfg.gemini.apiKeyStatus.masked}`;
+      gemMask.className = 'pill pill-emerald';
+    } else {
+      gemMask.textContent = 'Chưa nhập khóa';
+      gemMask.className = 'pill pill-amber';
+    }
+  }
+  setVal('bot-gemini-model', cfg.gemini?.model || 'gemini-helium');
+  setVal('bot-gemini-fallback', cfg.gemini?.fallbackModel || 'gemini-3.5-flash-lite');
+
+  // Bước 3: Telegram & Zalo
+  setChk('bot-tg-enabled', cfg.telegram?.enabled);
+  setVal('bot-tg-token', '');
+  const tgStat = document.getElementById('bot-tg-status');
+  if (tgStat) {
+    tgStat.textContent = cfg.telegram?.webhookRegistered
+      ? `✅ Đã kết nối @${cfg.telegram.botUsername || 'bot'} (${cfg.telegram.botTokenStatus?.masked || 'đã lưu'})`
+      : (cfg.telegram?.botTokenStatus?.configured ? `Đã lưu token (${cfg.telegram.botTokenStatus.masked}) — chưa bấm kết nối` : 'Chưa nhập Mã Bot Telegram');
+  }
+
+  setChk('bot-zalo-enabled', cfg.zalo?.enabled);
+  setVal('bot-zalo-token', '');
+  const zlStat = document.getElementById('bot-zalo-status');
+  if (zlStat) {
+    zlStat.textContent = cfg.zalo?.webhookRegistered
+      ? `✅ Đã kết nối "${cfg.zalo.botName || 'Zalo Bot'}" (${cfg.zalo.botTokenStatus?.masked || 'đã lưu'})`
+      : (cfg.zalo?.botTokenStatus?.configured ? `Đã lưu token (${cfg.zalo.botTokenStatus.masked}) — chưa bấm kết nối` : 'Chưa nhập Mã Bot Zalo');
+  }
+
+  // Bước 4A: Pending chats
+  const pendingBody = document.getElementById('bot-pending-tbody');
+  if (pendingBody) {
+    const pend = cfg.pendingChats || [];
+    pendingBody.innerHTML = pend.length ? pend.map((c) => `
+      <tr>
+        <td><span class="pill ${c.platform === 'zalo' ? 'pill-indigo' : 'pill-teal'}">${c.platform === 'zalo' ? 'Zalo' : 'Telegram'}</span></td>
+        <td><strong>${escapeHtml(c.title || '')}</strong><div class="text-muted" style="font-size:11px;">Người gửi: ${escapeHtml(c.lastSenderName || '—')}</div></td>
+        <td class="mono" style="font-size:11.5px;">${escapeHtml(c.chatId)}</td>
+        <td><select class="sel inp-sm bot-pend-email" data-plat="${escapeHtml(c.platform)}" data-cid="${escapeHtml(c.chatId)}" style="min-width:180px;">${buildBotEmailOptionsHtml(defEmail)}</select></td>
+        <td class="center">
+          <button class="btn btn-teal btn-xs bot-pend-approve" data-plat="${escapeHtml(c.platform)}" data-cid="${escapeHtml(c.chatId)}" type="button">✓ Cho phép</button>
+          <button class="btn btn-light btn-xs bot-pend-dismiss" data-plat="${escapeHtml(c.platform)}" data-cid="${escapeHtml(c.chatId)}" type="button">Bỏ qua</button>
+        </td>
+      </tr>
+    `).join('') : '<tr><td colspan="5" class="center text-muted">Chưa có nhóm chờ duyệt. Hãy thêm bot vào nhóm và gõ <code>/id</code>.</td></tr>';
+  }
+
+  // Bước 4B: Approved chats
+  const appBody = document.getElementById('bot-approved-tbody');
+  if (appBody) {
+    const list = cfg.approvedChats || [];
+    appBody.innerHTML = list.length ? list.map((c, idx) => `
+      <tr>
+        <td><span class="pill ${c.platform === 'zalo' ? 'pill-indigo' : 'pill-teal'}">${c.platform === 'zalo' ? 'Zalo' : 'Telegram'}</span></td>
+        <td><strong>${escapeHtml(c.title || '')}</strong><div class="text-muted" style="font-size:10.5px;">${c.chatType === 'private' ? 'Chat 1-1' : 'Nhóm chat'}</div></td>
+        <td class="mono" style="font-size:11px;">${escapeHtml(c.chatId)}</td>
+        <td><select class="sel inp-sm bot-app-email" data-idx="${idx}" style="min-width:180px;">${buildBotEmailOptionsHtml(c.boundEmail)}</select></td>
+        <td class="center"><input type="number" class="inp inp-sm bot-app-year" data-idx="${idx}" value="${Number(c.defaultYear) || 2026}" style="width:74px;text-align:center;" /></td>
+        <td class="center"><span class="pill ${c.active !== false ? 'pill-emerald' : 'pill-rose'}">${c.active !== false ? 'Đang chạy' : 'Tạm khóa'}</span></td>
+        <td class="center">
+          <button class="btn btn-light btn-xs bot-app-toggle" data-idx="${idx}" type="button">${c.active !== false ? 'Tạm khóa' : 'Mở lại'}</button>
+          <button class="btn btn-rose btn-xs bot-app-del" data-idx="${idx}" type="button">Xóa</button>
+        </td>
+      </tr>
+    `).join('') : '<tr><td colspan="7" class="center text-muted">Chưa có nhóm nào được cấp quyền hoạt động.</td></tr>';
+  }
+}
+
+async function loadAdminBotConfig() {
+  try {
+    const cfg = await apiFetch('/api/admin/bot-config');
+    renderAdminBotPanel(cfg);
+  } catch (err) {
+    showToast(`Không tải được cấu hình Bot: ${err.message}`, 'error');
+  }
+}
+
+function buildAdminBotPatchFromUi(extra = {}) {
+  const cur = state.botConfig || {};
+  const gemKey = document.getElementById('bot-gemini-key')?.value.trim() || '';
+  const tgTok = document.getElementById('bot-tg-token')?.value.trim() || '';
+  const zlTok = document.getElementById('bot-zalo-token')?.value.trim() || '';
+  const patch = {
+    enabled: typeof extra.enabled === 'boolean' ? extra.enabled : Boolean(cur.enabled),
+    defaultBoundEmail: document.getElementById('bot-default-email')?.value || cur.defaultBoundEmail || '',
+    defaultYear: Number(document.getElementById('bot-default-year')?.value) || state.activeYear || 2026,
+    securityPolicy: {
+      allowLegalDocs: Boolean(document.getElementById('bot-pol-legal')?.checked),
+      allowDisbursement: Boolean(document.getElementById('bot-pol-disb')?.checked),
+      allowAdvances: Boolean(document.getElementById('bot-pol-adv')?.checked),
+      allowReconcile: Boolean(document.getElementById('bot-pol-rec')?.checked),
+      blockTabmisAlways: true,
+      rateLimitPerChatPerHour: Number(document.getElementById('bot-pol-rate')?.value) || 30,
+    },
+    gemini: {
+      model: document.getElementById('bot-gemini-model')?.value.trim() || 'gemini-helium',
+      fallbackModel: document.getElementById('bot-gemini-fallback')?.value.trim() || 'gemini-3.5-flash-lite',
+      accountEmail: document.getElementById('bot-default-email')?.value || '',
+      ...(gemKey ? { apiKey: gemKey } : {}),
+    },
+    telegram: {
+      enabled: Boolean(document.getElementById('bot-tg-enabled')?.checked),
+      ...(tgTok ? { botToken: tgTok } : {}),
+    },
+    zalo: {
+      enabled: Boolean(document.getElementById('bot-zalo-enabled')?.checked),
+      ...(zlTok ? { botToken: zlTok } : {}),
+    },
+    ...(Array.isArray(extra.approvedChats) ? { approvedChats: extra.approvedChats } : {}),
+  };
+  return patch;
+}
+
+async function saveAdminBotConfig(extra = {}, silent = false) {
+  const patch = buildAdminBotPatchFromUi(extra);
+  const updated = await apiFetch('/api/admin/bot-config', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  renderAdminBotPanel(updated);
+  if (!silent) showToast('Đã lưu cấu hình Trợ lý Bot Chat!');
+  return updated;
+}
+
+async function connectBotPlatform(platform) {
+  const btnId = platform === 'zalo' ? 'btn-bot-connect-zalo' : 'btn-bot-connect-tg';
+  const btn = document.getElementById(btnId);
+  const origTxt = btn?.textContent || '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Đang kết nối…'; }
+  try {
+    // Save current token & enable platform first
+    const patch = buildAdminBotPatchFromUi({ enabled: true });
+    patch[platform].enabled = true;
+    await apiFetch('/api/admin/bot-config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    const res = await apiFetch('/api/admin/bot-webhook/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ platform }),
+    });
+    if (res.config) renderAdminBotPanel(res.config);
+    const label = platform === 'telegram'
+      ? `@${res.botInfo?.username || 'Telegram Bot'}`
+      : (res.botInfo?.displayName || 'Zalo Bot');
+    showToast(`Kết nối tự động thành công ${label}! Hãy thêm bot vào nhóm và gõ /id.`);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = origTxt; }
+  }
+}
+
+async function testGeminiBotConnection() {
+  const btn = document.getElementById('btn-bot-test-gemini');
+  const msgEl = document.getElementById('bot-gemini-test-msg');
+  if (btn) { btn.disabled = true; btn.textContent = 'Đang kiểm tra…'; }
+  if (msgEl) msgEl.textContent = 'Đang lưu khóa và gửi yêu cầu kiểm tra tới Gemini…';
+  try {
+    await saveAdminBotConfig({}, true);
+    const res = await apiFetch('/api/admin/bot-test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'gemini' }),
+    });
+    if (msgEl) msgEl.textContent = `✅ Thành công (${res.model}): ${res.reply}`;
+    showToast('Kết nối Gemini AI thành công!');
+  } catch (err) {
+    if (msgEl) msgEl.textContent = `❌ ${err.message}`;
+    showToast(err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '✓ Lưu & Kiểm tra AI'; }
+  }
+}
+
+async function runAdminBotTestQuery() {
+  const qEl = document.getElementById('bot-test-question');
+  const outEl = document.getElementById('bot-test-output');
+  const btn = document.getElementById('btn-bot-run-test');
+  const question = qEl?.value.trim() || '';
+  if (!question) { showToast('Vui lòng nhập hoặc bấm chọn 1 câu hỏi mẫu.', 'warn'); return; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Đang hỏi Bot…'; }
+  if (outEl) { outEl.classList.remove('hidden'); outEl.textContent = '⏳ Bot đang tra cứu số liệu & văn bản theo đúng quyền tài khoản Gmail đã chọn…'; }
+  try {
+    await saveAdminBotConfig({}, true);
+    const res = await apiFetch('/api/admin/bot-test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'query',
+        email: document.getElementById('bot-test-email')?.value || '',
+        year: Number(document.getElementById('bot-default-year')?.value) || state.activeYear || 2026,
+        question,
+      }),
+    });
+    if (outEl) {
+      const metaLine = `Quyền: ${res.boundEmail} (${res.role}) · Model: ${res.modelUsed} · Công cụ đã gọi: ${res.toolsUsed?.length ? res.toolsUsed.join(', ') : 'không'}`;
+      outEl.textContent = `${metaLine}\n────────────────────────\n${res.answer}`;
+    }
+  } catch (err) {
+    if (outEl) outEl.textContent = `❌ Lỗi: ${err.message}`;
+    showToast(err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '▶ Gửi câu hỏi thử'; }
+  }
 }
 
 // ================= TAB 5: TRA CỨU VĂN BẢN PHÁP QUY (NĐ 254 / NĐ 347) =================
@@ -5042,6 +5328,77 @@ function bindEvents() {
     } finally {
       btn.disabled = false; btn.textContent = '✓ Lưu & Đồng bộ lại báo cáo';
     }
+  });
+  // Admin Tab 6: Bot Telegram & Zalo Wizard listeners
+  document.getElementById('btn-bot-kill-switch')?.addEventListener('click', async () => {
+    const nextEnabled = !state.botConfig?.enabled;
+    try {
+      await saveAdminBotConfig({ enabled: nextEnabled }, true);
+      showToast(nextEnabled ? 'Đã BẬT lại toàn bộ Trợ lý Bot Chat!' : '⛔ Đã TẠM DỪNG khẩn cấp toàn bộ Bot!');
+    } catch (err) { showToast(err.message, 'error'); }
+  });
+  document.getElementById('btn-bot-save-all')?.addEventListener('click', async () => {
+    try { await saveAdminBotConfig(); } catch (err) { showToast(err.message, 'error'); }
+  });
+  document.getElementById('btn-bot-test-gemini')?.addEventListener('click', () => testGeminiBotConnection());
+  document.getElementById('btn-bot-connect-tg')?.addEventListener('click', () => connectBotPlatform('telegram'));
+  document.getElementById('btn-bot-connect-zalo')?.addEventListener('click', () => connectBotPlatform('zalo'));
+  document.getElementById('btn-bot-refresh')?.addEventListener('click', () => loadAdminBotConfig());
+  document.getElementById('btn-bot-run-test')?.addEventListener('click', () => runAdminBotTestQuery());
+  document.getElementById('bot-test-question')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); runAdminBotTestQuery(); }
+  });
+  document.querySelectorAll('.bot-sample-q').forEach((b) => {
+    b.addEventListener('click', () => {
+      const inp = document.getElementById('bot-test-question');
+      if (inp) { inp.value = b.dataset.q || ''; inp.focus(); }
+    });
+  });
+  document.getElementById('bot-pending-tbody')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.bot-pend-approve, .bot-pend-dismiss');
+    if (!btn) return;
+    const platform = btn.dataset.plat;
+    const chatId = btn.dataset.cid;
+    const action = btn.classList.contains('bot-pend-approve') ? 'approve' : 'dismiss';
+    const row = btn.closest('tr');
+    const boundEmail = row?.querySelector('.bot-pend-email')?.value || document.getElementById('bot-default-email')?.value || '';
+    const defaultYear = Number(document.getElementById('bot-default-year')?.value) || state.activeYear || 2026;
+    btn.disabled = true;
+    try {
+      const updated = await apiFetch('/api/admin/bot-pending/approve', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform, chatId, boundEmail, defaultYear, action }),
+      });
+      renderAdminBotPanel(updated);
+      showToast(action === 'approve' ? `Đã cấp quyền cho nhóm (${boundEmail})!` : 'Đã bỏ qua yêu cầu.');
+    } catch (err) {
+      showToast(err.message, 'error');
+      btn.disabled = false;
+    }
+  });
+  document.getElementById('bot-approved-tbody')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('.bot-app-toggle, .bot-app-del');
+    if (!btn || !state.botConfig) return;
+    const idx = Number(btn.dataset.idx);
+    const list = (state.botConfig.approvedChats || []).map((c) => ({ ...c }));
+    if (!Number.isInteger(idx) || !list[idx]) return;
+    if (btn.classList.contains('bot-app-toggle')) {
+      list[idx].active = list[idx].active === false;
+    } else {
+      list.splice(idx, 1);
+    }
+    try { await saveAdminBotConfig({ approvedChats: list }); } catch (err) { showToast(err.message, 'error'); }
+  });
+  document.getElementById('bot-approved-tbody')?.addEventListener('change', async (e) => {
+    const el = e.target.closest('.bot-app-email, .bot-app-year');
+    if (!el || !state.botConfig) return;
+    const idx = Number(el.dataset.idx);
+    const list = (state.botConfig.approvedChats || []).map((c) => ({ ...c }));
+    if (!Number.isInteger(idx) || !list[idx]) return;
+    if (el.classList.contains('bot-app-email')) list[idx].boundEmail = el.value;
+    if (el.classList.contains('bot-app-year')) list[idx].defaultYear = Number(el.value) || 2026;
+    try { await saveAdminBotConfig({ approvedChats: list }); } catch (err) { showToast(err.message, 'error'); }
   });
   document.getElementById('rbac-new-role').addEventListener('change', (e) => {
     const role = e.target.value;
