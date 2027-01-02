@@ -989,3 +989,114 @@ test('Final Fix #6: resolveScopedDatasetForBotUser blocks non-Admin when all fis
   assert.deepEqual(res.availableYears, []);
   assert.equal(res.fallbackFromClosedYear, 2026);
 });
+
+test('Hotfix #1 & #2: Gemini calls set low/minimal thinking_level, fall back on timeout, and return friendly Vietnamese 504', async () => {
+  const seenBodies = [];
+  let callNo = 0;
+  const { ctrl } = createInMemoryBotEnv(
+    {
+      enabled: true,
+      defaultBoundEmail: 'admin@gmail.com',
+      gemini: { apiKey: 'AIzaTestTimeoutFix', model: 'gemini-helium', fallbackModel: 'gemini-3.5-flash-lite' },
+    },
+    async (url, init) => {
+      if (String(url).includes('generativelanguage.googleapis.com')) {
+        callNo++;
+        const body = JSON.parse(init.body);
+        seenBodies.push(body);
+        // Call 1 (testGeminiConnection primary): simulate TimeoutError
+        if (callNo === 1) {
+          throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+        }
+        // Call 2 (testGeminiConnection fallback): succeeds
+        if (callNo === 2) {
+          return new Response(JSON.stringify({
+            id: 'int_ping_fb',
+            steps: [{ type: 'model_output', content: [{ type: 'text', text: 'Kết nối thành công.' }] }],
+          }), { status: 200 });
+        }
+        // Call 3 (runAdminTestQuery primary): simulate TimeoutError
+        if (callNo === 3) {
+          throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+        }
+        // Call 4 (runAdminTestQuery fallback): succeeds
+        return new Response(JSON.stringify({
+          id: 'int_q_fb',
+          steps: [{ type: 'model_output', content: [{ type: 'text', text: 'Giải ngân đạt 50%.' }] }],
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+  );
+
+  // testGeminiConnection sends minimal thinking_level on gemini-helium and falls back to flash-lite on timeout
+  const pingRes = await ctrl.testGeminiConnection();
+  assert.equal(pingRes.ok, true);
+  assert.equal(pingRes.model, 'gemini-3.5-flash-lite');
+  assert.equal(seenBodies[0].generation_config?.thinking_level, 'minimal');
+  assert.equal(seenBodies[1].model, 'gemini-3.5-flash-lite');
+  assert.equal(seenBodies[1].generation_config?.thinking_level, 'minimal');
+
+  // runAdminTestQuery sends low thinking_level on gemini-helium and falls back on timeout
+  const qRes = await ctrl.runAdminTestQuery({
+    email: 'admin@gmail.com',
+    year: 2026,
+    question: 'Tiến độ giải ngân?',
+    actorEmail: 'admin@gmail.com',
+  });
+  assert.equal(qRes.ok, true);
+  assert.equal(qRes.modelUsed, 'gemini-3.5-flash-lite');
+  assert.equal(seenBodies[2].generation_config?.thinking_level, 'low');
+  assert.equal(seenBodies[3].model, 'gemini-3.5-flash-lite');
+  assert.equal(seenBodies[3].generation_config?.thinking_level, 'low');
+
+  // When both primary & fallback time out, returns friendly Vietnamese error (not raw TIMEOUT_BUDGET / DOMException)
+  const { ctrl: ctrlTimeout } = createInMemoryBotEnv(
+    {
+      enabled: true,
+      defaultBoundEmail: 'admin@gmail.com',
+      gemini: { apiKey: 'AIzaTestTimeoutFix2', model: 'gemini-helium', fallbackModel: 'gemini-3.5-flash-lite' },
+    },
+    async () => {
+      throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+    }
+  );
+  await assert.rejects(
+    () => ctrlTimeout.testGeminiConnection(),
+    (err) => err.status === 504 && /quá thời gian chờ/i.test(err.message) && !/aborted due to timeout/i.test(err.message)
+  );
+  await assert.rejects(
+    () => ctrlTimeout.runAdminTestQuery({ email: 'admin@gmail.com', year: 2026, question: 'Hỏi thử', actorEmail: 'admin@gmail.com' }),
+    (err) => err.status === 504 && /quá thời gian chờ/i.test(err.message) && !/TIMEOUT_BUDGET/i.test(err.message)
+  );
+});
+
+test('Hotfix #3: parseZaloUpdate recognizes /id across Zalo group @mention variants (NBSP, suffix mention, alias display)', () => {
+  const mk = (text) => ({
+    event_name: 'message.text.received',
+    message: {
+      message_id: 'm_z_1',
+      from: { id: 'u1', display_name: 'Dũng' },
+      chat: { id: 'zgr-abc', chat_type: 'GROUP' },
+      text,
+    },
+  });
+
+  // 1. Standard prefix mention with NBSP
+  const p1 = parseZaloUpdate(mk('@Bot BCVDT\u00A0/id'), { displayName: 'Bot BCVDT', accountName: 'bot.bcvdt' });
+  assert.equal(p1.command, 'id');
+
+  // 2. Mention placed AFTER /id
+  const p2 = parseZaloUpdate(mk('/id @Bot BCVDT'), { displayName: 'Bot BCVDT', accountName: 'bot.bcvdt' });
+  assert.equal(p2.command, 'id');
+
+  // 3. Zalo renders a slightly different mention display text before /id
+  const p3 = parseZaloUpdate(mk('@Bot BCVDT KV7 /id'), { displayName: 'Bot BCVDT', accountName: 'bot.bcvdt' });
+  assert.equal(p3.command, 'id');
+
+  // 4. Mention before /hoi question with different display text
+  const p4 = parseZaloUpdate(mk('@Bot BCVDT KV7 /hoi Tiến độ 2026?'), { displayName: 'Bot BCVDT', accountName: 'bot.bcvdt' });
+  assert.equal(p4.command, 'hoi');
+  assert.equal(p4.questionText, 'Tiến độ 2026?');
+});
+

@@ -1796,7 +1796,7 @@
               <strong style="font-size:13px;color:#0369a1;">Bước 3B. Kết nối Bot Zalo (miễn phí)</strong>
               <label class="chk-lbl" style="font-size:12px;"><input id="bot-zalo-enabled" type="checkbox" />Bật Zalo</label>
             </div>
-            <div class="text-muted" style="font-size:11.5px;">Trên app Zalo tìm OA <strong>Zalo Bot Manager</strong> → <strong>Tạo bot</strong> (bắt đầu bằng <code>Bot </code>). Gói miễn phí: 3.000 tin/tháng, tối đa 3 nhóm (Beta).</div>
+            <div class="text-muted" style="font-size:11.5px;">Trên app Zalo tìm OA <strong>Zalo Bot Manager</strong> → <strong>Tạo bot</strong> (bắt đầu bằng <code>Bot </code>). Gói miễn phí: 3.000 tin/tháng, tối đa 3 nhóm (Beta). <em>Lưu ý: Trong nhóm Zalo, bắt buộc gõ <code>@</code> chọn tên Bot (vd: <code>@Bot ... /id</code>) vì Zalo chỉ chuyển tin có @tag hoặc Trả lời Bot.</em></div>
             <input id="bot-zalo-token" type="password" autocomplete="new-password" placeholder="Dán Mã Bot Zalo (dạng bot_id:access_token)..." class="inp inp-sm" style="width:100%;" />
             <div class="row-between" style="gap:6px;flex-wrap:wrap;">
               <span id="bot-zalo-status" class="text-muted" style="font-size:11.5px;">Chưa kết nối</span>
@@ -1810,7 +1810,7 @@
           <div class="row-between">
             <div>
               <strong style="font-size:13.5px;color:#0f766e;">Bước 4. Duyệt nhóm chat được phép dùng Bot</strong>
-              <div class="text-muted" style="font-size:11.5px;">Thêm Bot vào nhóm Telegram hoặc Zalo → gõ <code>/id</code> trong nhóm → bấm <strong>Tải lại</strong> bên dưới rồi bấm <strong>✓ Cho phép</strong>.</div>
+              <div class="text-muted" style="font-size:11.5px;">Thêm Bot vào nhóm → Telegram gõ <code>/id</code>; <strong>nhóm Zalo bắt buộc gõ <code>@TênBot /id</code></strong> (hoặc chat riêng 1-1 gõ <code>/id</code>) → bấm <strong>Tải lại</strong> bên dưới rồi bấm <strong>✓ Cho phép</strong>.</div>
             </div>
             <button id="btn-bot-refresh" class="btn btn-light btn-sm" type="button">↻ Tải lại danh sách</button>
           </div>
@@ -1820,7 +1820,7 @@
             <div class="table-wrap-sm">
               <table class="data-table">
                 <thead><tr><th>Kênh</th><th>Tên nhóm / Người nhắn</th><th>Mã nhóm (Chat ID)</th><th>Gắn tài khoản Gmail</th><th class="center">Thao tác</th></tr></thead>
-                <tbody id="bot-pending-tbody"><tr><td colspan="5" class="center text-muted">Chưa có yêu cầu chờ duyệt. Hãy gõ /id trong nhóm chat.</td></tr></tbody>
+                <tbody id="bot-pending-tbody"><tr><td colspan="5" class="center text-muted">Chưa có yêu cầu chờ duyệt. Telegram: gõ /id; nhóm Zalo: gõ @TênBot /id.</td></tr></tbody>
               </table>
             </div>
           </div>

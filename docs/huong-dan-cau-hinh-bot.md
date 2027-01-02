@@ -108,7 +108,8 @@ Tài liệu này viết riêng cho cán bộ quản trị **chưa cần kinh ngh
 
 | Biểu hiện | Nguyên nhân | Cách xử lý |
 | --- | --- | --- |
-| Gõ câu hỏi trong nhóm nhưng Bot im lặng | Nhóm chưa được duyệt, chưa `@tag` tên bot, hoặc Bot đang ở chế độ Tạm dừng khẩn cấp. | 1) Gõ `/id` trong nhóm để kiểm tra trạng thái; 2) Vào **Tab 6** duyệt nhóm & đảm bảo Bot đang Bật; 3) Nhớ `@tag` bot hoặc dùng `/hoi`. |
+| Gõ `/id` trong nhóm **Zalo** nhưng Bot không phản hồi | **Zalo chỉ chuyển tin nhắn vào Bot khi được `@tag` tên Bot hoặc bấm Trả lời (Reply)** — gõ `/id` trần sẽ không bao giờ tới máy chủ. | Trong nhóm Zalo, gõ dấu `@` → **bấm chọn tên Bot** trong danh sách gợi ý của Zalo → gõ tiếp `/id` (vd: `@Bot BCVDT KV7 /id`) và gửi. *(Chat 1-1 với Bot thì gõ `/id` trực tiếp được.)* |
+| Gõ câu hỏi trong nhóm nhưng Bot im lặng | Nhóm chưa được duyệt, chưa `@tag` tên bot, hoặc Bot đang ở chế độ Tạm dừng khẩn cấp. | 1) Gõ `/id` (Telegram) hoặc `@TênBot /id` (nhóm Zalo) để kiểm tra trạng thái; 2) Vào **Tab 6** duyệt nhóm & đảm bảo Bot đang Bật; 3) Nhớ `@tag` bot hoặc dùng `/hoi`. |
 | Bấm **Kiểm tra AI** báo lỗi `400` / `403` / `API key not valid` | Copy thiếu ký tự đầu/cuối của Gemini API Key hoặc khóa đã bị xóa trên AI Studio. | Vào lại `aistudio.google.com/apikey` copy lại đủ chuỗi `AIza...`, dán vào Bước 2 và bấm **Lưu & Kiểm tra AI**. |
 | Bot báo *"Nhóm đã đạt giới hạn 30 câu hỏi/giờ"* | Nhóm hỏi nhiều liên tục trong 1 giờ (chức năng bảo vệ hạn mức miễn phí). | Chờ sang giờ tiếp theo, hoặc Admin tăng nhẹ số ở ô **Giới hạn câu hỏi / nhóm / giờ** tại Bước 1. |
 | Bot Zalo báo hết hạn mức hoặc lỗi `429` | Gói Zalo Bot miễn phí đã dùng hết 3.000 tin nhắn trong tháng. | Dùng song song trên nhóm **Telegram** (không giới hạn tin nhắn/tháng) trong thời gian chờ Zalo reset hạn mức tháng mới. |

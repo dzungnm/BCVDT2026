@@ -4481,7 +4481,10 @@ async function connectBotPlatform(platform) {
     const label = platform === 'telegram'
       ? `@${res.botInfo?.username || 'Telegram Bot'}`
       : (res.botInfo?.displayName || 'Zalo Bot');
-    showToast(`Kết nối tự động thành công ${label}! Hãy thêm bot vào nhóm và gõ /id.`);
+    const hint = platform === 'zalo'
+      ? `Trong nhóm Zalo, gõ @ chọn "${label}" rồi gõ /id (hoặc nhắn 1-1 /id).`
+      : 'Hãy thêm bot vào nhóm Telegram và gõ /id.';
+    showToast(`Kết nối tự động thành công ${label}! ${hint}`);
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
