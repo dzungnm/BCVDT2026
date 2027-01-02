@@ -24,6 +24,10 @@ import {
   chunkChatMessage,
   createBotController,
 } from '../lib/chat-bot.js';
+import {
+  createAppServer,
+  resolveScopedDatasetForBotUser,
+} from '../server.js';
 
 test('Task 1: stripVietnameseTones normalizes accented Vietnamese and đ/Đ', () => {
   assert.equal(
@@ -633,4 +637,94 @@ test('Task 3: /id records pendingChats and unapproved group stays silent on non-
   const cfg = store.get('botConfig/settings');
   assert.equal(cfg.pendingChats.length, 1);
   assert.equal(cfg.pendingChats[0].chatId, '-100999');
+});
+
+test('Task 4: resolveScopedDatasetForBotUser blocks closed fiscal years for non-Admin and falls back to latest active year while Admin can access closed years', async () => {
+  const mkChunks = (yr, status) => ({
+    meta: { meta: { fiscal_year: yr, status, report_date: `${yr}-12-15` }, investors_order: ['Ban QLDA Giao thông'] },
+    projects: {
+      projects: [
+        { code: `${yr}01`, name: `DA NV1 ${yr}`, investor: 'Ban QLDA Giao thông', unit: 'nv1', khv26: 100, tt26: 50, khv25: 0, tt25: 0 },
+        { code: `${yr}02`, name: `DA PGD1 ${yr}`, investor: 'UBND TP', unit: 'gd1', khv26: 200, tt26: 80, khv25: 0, tt25: 0 },
+      ],
+    },
+    vouchers: {},
+    advances: { groups: [], advance_summary: [] },
+    compare: { tabmis: { [`${yr}01`]: { totalTt: 50 } }, thbc: {}, notes: {} },
+  });
+
+  const deps = {
+    listYearsMeta: async () => ({
+      allYears: [2026, 2025],
+      yearMeta: {
+        2026: { fiscalYear: 2026, status: 'active' },
+        2025: { fiscalYear: 2025, status: 'closed' },
+      },
+    }),
+    loadYearChunks: async (yr) => (yr === 2026 ? mkChunks(2026, 'active') : (yr === 2025 ? mkChunks(2025, 'closed') : null)),
+    getAccessControl: async () => ({ allowedReportSources: ['42'], dashboardVisibility: {} }),
+  };
+
+  const nonAdmin = { email: 'pgd1@gmail.com', role: 'specialist', isAdmin: false, isLeader: false, isAggregator: false, units: ['gd1'], allowedTabs: ['dashboard', 'reports', 'advances', 'docs'] };
+  const nonAdminRes = await resolveScopedDatasetForBotUser(2025, nonAdmin, deps);
+  assert.equal(nonAdminRes.year, 2026);
+  assert.equal(nonAdminRes.fallbackFromClosedYear, 2025);
+  assert.deepEqual(nonAdminRes.availableYears, [2026]);
+  assert.equal(nonAdminRes.dataset.projects.length, 1);
+  assert.equal(nonAdminRes.dataset.projects[0].unit, 'gd1');
+  assert.deepEqual(nonAdminRes.dataset.tabmis, {});
+
+  const admin = { email: 'admin@gmail.com', role: 'admin', isAdmin: true, units: ['ALL'], allowedTabs: ['dashboard', 'reports', 'advances', 'reconcile', 'docs'] };
+  const adminRes = await resolveScopedDatasetForBotUser(2025, admin, deps);
+  assert.equal(adminRes.year, 2025);
+  assert.equal(adminRes.fallbackFromClosedYear, undefined);
+  assert.deepEqual(adminRes.availableYears, [2026, 2025]);
+  assert.equal(adminRes.dataset.projects.length, 2);
+});
+
+test('Task 4: createAppServer routes /api/webhooks/telegram and /api/webhooks/zalo without Firebase JWT and rejects bad secret with 403', async () => {
+  const { ctrl } = createInMemoryBotEnv({
+    enabled: true,
+    zalo: { enabled: true, botToken: '999:tok', webhookSecret: 'zalo_srv_secret_123' },
+    telegram: { enabled: true, botToken: '111:tok', webhookSecret: 'tg_srv_secret_123' },
+  }, async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+  const srv = createAppServer({ botController: ctrl });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  const { port } = srv.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    // Public Zalo webhook with invalid secret -> 403 (NOT 401 Firebase Auth)
+    const rBad = await fetch(`${base}/api/webhooks/zalo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-bot-api-secret-token': 'wrong' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(rBad.status, 403);
+
+    // Public Zalo webhook verification ping with valid secret -> 200
+    const rPing = await fetch(`${base}/api/webhooks/zalo`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-bot-api-secret-token': 'zalo_srv_secret_123' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(rPing.status, 200);
+    const pingJson = await rPing.json();
+    assert.equal(pingJson.message, 'Success');
+
+    // Public Telegram webhook with bad secret -> 403
+    const rTgBad = await fetch(`${base}/api/webhooks/telegram`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-telegram-bot-api-secret-token': 'nope' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(rTgBad.status, 403);
+
+    // Admin bot config without Firebase JWT -> 401
+    const rAdmin = await fetch(`${base}/api/admin/bot-config`);
+    assert.equal(rAdmin.status, 401);
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
 });

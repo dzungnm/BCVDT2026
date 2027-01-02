@@ -33,6 +33,7 @@ import {
   cleanText,
 } from './lib/processors.js';
 import { buildEncryptedOfflineHtml } from './lib/offline-builder.js';
+import { createBotController } from './lib/chat-bot.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const firebaseConfig = JSON.parse(fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8'));
@@ -1431,8 +1432,76 @@ function serveStatic(req, res, pathname) {
   }
 }
 
+async function listFiscalYearsMeta() {
+  const docs = await fsListCollection('fiscalDatasets');
+  const yearMeta = {};
+  const allYears = docs
+    .filter((d) => d.data.chunkType === 'meta')
+    .map((d) => {
+      const yr = Number(d.data.fiscalYear);
+      if (!Number.isFinite(yr)) return null;
+      let metaObj = {};
+      try { metaObj = JSON.parse(d.data.payload || '{}').meta || {}; } catch (_e) {}
+      const status = metaObj.status === 'closed' ? 'closed' : 'active';
+      yearMeta[yr] = {
+        fiscalYear: yr,
+        status,
+        tracking_window: metaObj.tracking_window || `01/01/${yr} – 28/02/${yr + 1}`,
+        report_date: metaObj.report_date || '',
+      };
+      return yr;
+    })
+    .filter((y) => y !== null)
+    .sort((a, b) => b - a);
+  return { allYears, yearMeta };
+}
+
+export async function resolveScopedDatasetForBotUser(requestedYear, boundUser, deps = {}) {
+  const getYears = deps.listYearsMeta || listFiscalYearsMeta;
+  const loadChunks = deps.loadYearChunks || loadYearChunks;
+  const getAc = deps.getAccessControl || getAccessControl;
+
+  const { allYears, yearMeta } = await getYears();
+  const isAdmin = Boolean(boundUser?.isAdmin);
+  const visibleYears = isAdmin
+    ? allYears
+    : allYears.filter((yr) => yearMeta[yr]?.status !== 'closed');
+  const availableYears = visibleYears.length ? visibleYears : (allYears.length ? [allYears[0]] : [2026]);
+
+  let targetYear = Number(requestedYear) || availableYears[0] || 2026;
+  let fallbackFromClosedYear;
+  if (!isAdmin && yearMeta[targetYear]?.status === 'closed') {
+    fallbackFromClosedYear = targetYear;
+    targetYear = availableYears[0];
+  } else if (!availableYears.includes(targetYear) && availableYears.length) {
+    targetYear = availableYears[0];
+  }
+
+  const [chunks, ac] = await Promise.all([loadChunks(targetYear), getAc()]);
+  if (!chunks) return { year: targetYear, dataset: null, availableYears, fallbackFromClosedYear };
+  chunks.meta.meta = {
+    ...(chunks.meta.meta || {}),
+    units: [...DEFAULT_UNITS_META],
+    report_sources: ac?.allowedReportSources || [...DEFAULT_REPORT_SOURCES],
+    dashboard_visibility: normalizeDashboardVisibility(ac?.dashboardVisibility),
+  };
+  const scoped = scopeDatasetForUser(mergeChunks(chunks), boundUser);
+  return { year: targetYear, dataset: scoped, availableYears, fallbackFromClosedYear };
+}
+
+const defaultBotController = createBotController({
+  fsGet,
+  fsSet,
+  fsDelete,
+  fsListCollection,
+  getAccessControl,
+  loadScopedDatasetForEmail: (year, boundUser) => resolveScopedDatasetForBotUser(year, boundUser),
+  logAudit,
+});
+
 // ================= SERVER ROUTER =================
-export function createAppServer() {
+export function createAppServer(opts = {}) {
+  const botController = opts.botController || defaultBotController;
   return http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
@@ -1449,6 +1518,23 @@ export function createAppServer() {
           appId: firebaseConfig.appId,
           firestoreDatabaseId: firebaseConfig.firestoreDatabaseId,
         });
+      }
+
+      // Telegram & Zalo Bot Webhooks (authenticated by constant-time secret header, NOT Firebase JWT)
+      const webhookMatch = p.match(/^\/api\/webhooks\/(telegram|zalo)$/);
+      if (m === 'POST' && webhookMatch) {
+        const platform = webhookMatch[1];
+        const rawBuf = await readBodyBuffer(req, 256 * 1024);
+        let body = {};
+        if (rawBuf.length) {
+          try {
+            body = JSON.parse(rawBuf.toString('utf8'));
+          } catch (_e) {
+            return sendJson(req, res, 400, { error: 'Invalid webhook JSON' });
+          }
+        }
+        const out = await botController.handleWebhook(platform, req.headers, body);
+        return sendJson(req, res, out.status, out.body);
       }
 
       if (!p.startsWith('/api/')) return serveStatic(req, res, p);
@@ -1596,6 +1682,60 @@ export function createAppServer() {
       if (m === 'GET' && p === '/api/admin/access') {
         if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được xem danh sách phân quyền.' });
         return sendJson(req, res, 200, await getAccessControl());
+      }
+
+      // ---- Admin Bot Telegram & Zalo Endpoints ----
+      if (m === 'GET' && p === '/api/admin/bot-config') {
+        if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được xem cấu hình Bot.' });
+        return sendJson(req, res, 200, await botController.getAdminConfig());
+      }
+
+      if (m === 'PUT' && p === '/api/admin/bot-config') {
+        if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được lưu cấu hình Bot.' });
+        const body = JSON.parse((await readBodyBuffer(req, 1024 * 128)).toString('utf8') || '{}');
+        return sendJson(req, res, 200, await botController.saveAdminConfig(body, user.email));
+      }
+
+      if (m === 'POST' && p === '/api/admin/bot-webhook/register') {
+        if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được kích hoạt Webhook Bot.' });
+        const body = JSON.parse((await readBodyBuffer(req, 1024 * 32)).toString('utf8') || '{}');
+        const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+        const inferredBase = host && !/^localhost\b|^127\.0\.0\.1\b/i.test(host) ? `https://${host}` : '';
+        const baseUrl = String(body.baseUrl || inferredBase).trim();
+        const result = await botController.registerWebhook({
+          platform: body.platform,
+          baseUrl,
+          actorEmail: user.email,
+        });
+        return sendJson(req, res, 200, result);
+      }
+
+      if (m === 'POST' && p === '/api/admin/bot-test') {
+        if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được kiểm thử Bot.' });
+        const body = JSON.parse((await readBodyBuffer(req, 1024 * 64)).toString('utf8') || '{}');
+        if (body.mode === 'gemini') {
+          return sendJson(req, res, 200, await botController.testGeminiConnection());
+        }
+        return sendJson(req, res, 200, await botController.runAdminTestQuery({
+          email: body.email,
+          year: body.year,
+          question: body.question,
+          actorEmail: user.email,
+        }));
+      }
+
+      if (m === 'POST' && p === '/api/admin/bot-pending/approve') {
+        if (!user.isAdmin) return sendJson(req, res, 403, { error: 'Chỉ Quản trị viên mới được duyệt nhóm chat Bot.' });
+        const body = JSON.parse((await readBodyBuffer(req, 1024 * 32)).toString('utf8') || '{}');
+        return sendJson(req, res, 200, await botController.approvePendingChat({
+          platform: body.platform,
+          chatId: body.chatId,
+          boundEmail: body.boundEmail,
+          defaultYear: body.defaultYear,
+          title: body.title,
+          action: body.action === 'dismiss' ? 'dismiss' : 'approve',
+          actorEmail: user.email,
+        }));
       }
 
       if (m === 'PUT' && p === '/api/admin/access') {
