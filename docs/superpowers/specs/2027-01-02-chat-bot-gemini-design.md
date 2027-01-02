@@ -140,6 +140,15 @@ Cả 2 collection mới đều nằm dưới nhánh default-deny của [firestor
     "webhookSecret": "zls_32hex..."
   },
   "defaultYear": 2026,
+  "defaultBoundEmail": "tonghop.nv1@gmail.com",
+  "securityPolicy": {
+    "allowLegalDocs": true,
+    "allowDisbursement": true,
+    "allowAdvances": true,
+    "allowReconcile": false,
+    "blockTabmisAlways": true,
+    "rateLimitPerChatPerHour": 30
+  },
   "approvedChats": [
     {
       "platform": "telegram",
@@ -267,9 +276,15 @@ Mọi tool nhận `scopedDataset` (đã qua `scopeDatasetForUser` và kiểm tra
    - **Tính toán đúng cấu trúc v6 (VND)**: dùng [`deriveAdvanceSummaryFromGroups`](file:///home/antigravity/dzungnm/BCVDT2026/lib/processors.js#L1348) trên `scopedDataset.advance_groups` (lưu theo Đồng VND), quy đổi chính xác sang **Triệu đồng** (chia `1e6`, làm tròn 2 chữ số) kèm giá trị VND gốc.
    - Trả về tổng dư tạm ứng, phân bổ `<3T`, `3–<6T`, `6–<9T`, `≥9T`, tách năm nay/năm trước, và top N nhóm/CĐT có dư lớn nhất khớp điều kiện lọc (ẩn nhóm dư `= 0`).
 6. **`get_reconcile_summary({ year?, query?, limit? })`**
-   - **Khóa bảo mật RBAC 2 lớp**:
-     1. Chỉ được khai báo cho Gemini và chỉ cho thực thi khi `boundUser.isAdmin || boundUser.allowedTabs.includes('reconcile')` (khớp 100% phân quyền Tab 4 trên web; tài khoản `leader` mặc định không có tab `reconcile` sẽ bị chặn trừ khi được cấp trong `extraTabs`).
-     2. Chỉ trả số liệu Tabmis (`1813/1713/8211`, `1466/1416/1417/8956/8957`, `CKC`, đối chiếu ODA) khi `boundUser.isAdmin === true`. Với tài khoản non-Admin có quyền xem tab `reconcile`, chỉ trả đối chiếu ĐTKB ↔ THBC và gắn cờ `tabmisHiddenForRole: true`.
+   - **Khóa bảo mật 3 lớp (tuân thủ quy định KBNN)**:
+     1. Chỉ được bật khi `securityPolicy.allowReconcile === true` (**mặc định TẮT** để hạn chế tối đa dữ liệu nhạy cảm gửi qua nền tảng chat/AI miễn phí).
+     2. Chỉ được khai báo cho Gemini và chỉ cho thực thi khi `boundUser.isAdmin || boundUser.allowedTabs.includes('reconcile')` (khớp 100% phân quyền Tab 4 trên web).
+     3. **Khóa cứng Tabmis (`blockTabmisAlways: true` mặc định)**: sổ cái 8 tài khoản Tabmis (`1813/1713/8211`, `1466/1416/1417/8956/8957`, `CKC`, đối chiếu ODA) **luôn bị chặn gửi qua Bot** kể cả khi tài khoản gắn với nhóm là Admin, để ngăn tuyệt đối rò rỉ dữ liệu sổ cái gốc qua dịch vụ bên ngoài.
+   - Tương tự, các nhóm công cụ khác đều kiểm tra `securityPolicy` ở tầng code trước khi đưa vào `tools`:
+     - `allowLegalDocs`: bật/tắt `search_legal_docs` (mặc định BẬT).
+     - `allowDisbursement`: bật/tắt `get_overview_kpi`, `search_projects`, `get_investor_summary`, `get_unit_comparison` (mặc định BẬT).
+     - `allowAdvances`: bật/tắt `get_advances_report` (mặc định BẬT).
+     - `rateLimitPerChatPerHour`: mặc định **30 câu/nhóm/giờ** (chống spam làm cạn quota miễn phí của Gemini & Zalo).
 7. **`search_legal_docs({ query, doc? })`**
    - Đọc và cache 1 lần trên RAM (khi khởi động/lần đầu gọi) nội dung text đã trích xuất sạch HTML theo từng `<section>` từ 3 file trong `public/docs/`:
      - `nd254`: `nd254-von-dau-tu.html` (NĐ 254/2025/NĐ-CP — hồ sơ, tạm ứng, thanh toán vốn ĐTC)
@@ -277,15 +292,34 @@ Mọi tool nhận `scopedDataset` (đã qua `scopeDatasetForUser` và kiểm tra
      - `cv3545`: `cv3545-2888-ke-toan-kbnn.html` (CV 3545 & 2888/KBNN-KTNN — hạch toán kế toán KBNN)
    - Chấm điểm khớp từ khóa tiếng Việt (có dấu & bỏ dấu) theo từng mục/điều, trả về tối đa 4 đoạn trích phù hợp nhất (mỗi đoạn ≤ 1.800 ký tự) kèm tên văn bản và tiêu đề mục để Gemini trích dẫn chính xác điều khoản và đề xuất giải pháp.
 
-### 5.5. Giao diện Admin Tab 6 (`6. Bot Telegram & Zalo`)
+### 5.5. Giao diện Admin Tab 6 (`6. Trợ lý Bot Chat`) — Tối ưu cho người ít kinh nghiệm quản trị
 
-Trong `#admin-modal` của [public/index.html](file:///home/antigravity/dzungnm/BCVDT2026/public/index.html), thêm tab thứ 6 gồm 4 khối gọn:
-1. **Cấu hình Gemini API**: Bật/tắt toàn bộ bot, ô nhập Gemini API Key (ẩn dạng password + hiển thị trạng thái đã cấu hình), chọn Model chính (`gemini-helium`) & dự phòng (`gemini-3.5-flash-lite`), email Gmail sở hữu API Key (để ghi nhớ quản trị), nút **"Kiểm tra kết nối Gemini"**.
-2. **Kết nối Telegram & Zalo (2 cột song song)**:
-   - Cột **Telegram Bot**: Bật/tắt, nhập Bot Token, nút **"Đăng ký Webhook Telegram"** (server tự gọi `getMe` lấy `@username` + gọi `setWebhook` với URL `https://<host>/api/webhooks/telegram` & `secret_token` tự sinh), hiển thị trạng thái kết nối.
-   - Cột **Zalo Bot (`bot.zapps.me`)**: Bật/tắt, nhập Bot Token, nút **"Đăng ký Webhook Zalo"** (server tự gọi `getMe` + `setWebhook` tới `https://<host>/api/webhooks/zalo` & `secret_token` tự sinh), hiển thị trạng thái kết nối.
-3. **Nhóm chat đang chờ duyệt (`/id`)**: Bảng hiển thị các nhóm/chat vừa nhắn `/id` cho bot (Nền tảng, Tên nhóm/người gửi, Chat ID, Thời gian), dropdown chọn **Email Gmail BCVDT** (lấy từ danh sách `accessControl/settings`) + niên độ mặc định + nút **"✓ Duyệt"** / **"✕ Bỏ qua"**.
-4. **Danh sách Nhóm chat đã cấp quyền**: Bảng quản lý nhóm đã duyệt — cho phép đổi Email Gmail gắn với nhóm, đổi niên độ mặc định, bật/tắt tạm thời, hoặc xóa khỏi whitelist; kèm nút **"💾 Lưu cấu hình Bot"**.
+Trong `#admin-modal` của [public/index.html](file:///home/antigravity/dzungnm/BCVDT2026/public/index.html), thiết kế Tab 6 theo dạng **hướng dẫn 4 bước đánh số rõ ràng**, ẩn mọi thuật ngữ kỹ thuật không cần thiết:
+
+- **Thanh trạng thái & Nút dừng khẩn cấp (trên cùng)**:
+  - 3 đèn trạng thái trực quan: `Gemini AI` (Xanh/Xám), `Telegram` (Xanh/Xám), `Zalo` (Xanh/Xám) + số nhóm đang hoạt động.
+  - **Nút gạt lớn "Bật / Tạm dừng khẩn cấp toàn bộ Bot"**: 1 bấm là ngưng trả lời ngay lập tức trên mọi nhóm nếu nghi ngờ rò rỉ hoặc nhóm có người lạ.
+  - Hộp cảnh báo ngắn dễ hiểu về **quy định an toàn thông tin** khi dùng gói miễn phí (nhắc không đưa số liệu thuộc danh mục mật lên nhóm chat công cộng; hệ thống đã tự động khóa cứng Tabmis & không gửi thông tin cá nhân).
+- **Bước 1 — Chọn dữ liệu cho phép Bot trả lời & Tài khoản Gmail mặc định**:
+  - Dropdown chọn **Tài khoản Gmail mặc định** từ danh sách RBAC BCVDT (dùng tự động khi duyệt nhóm mới) + Niên độ mặc định.
+  - 4 ô tích rõ nghĩa bằng tiếng Việt thường:
+    - `[✓] Văn bản pháp lý (NĐ 254, NĐ 347, CV 3545/2888)`
+    - `[✓] Tiến độ giải ngân, Dự án & Chủ đầu tư`
+    - `[✓] Dư tạm ứng (3–6–9 tháng)`
+    - `[ ] Đối chiếu ĐTKB ↔ THBC` *(tắt mặc định)*
+  - Nhãn khóa cố định: `🔒 Sổ cái Tabmis (8 TK) & dữ liệu chứng từ chi tiết luôn bị CHẶN trên Bot`.
+  - Giới hạn số câu hỏi/nhóm/giờ (mặc định `30`, không cần sửa).
+- **Bước 2 — Kết nối AI Gemini (từ tài khoản Gmail)**:
+  - Link mở thẳng `Google AI Studio` + hướng dẫn 3 dòng ngay bên cạnh.
+  - 1 ô dán **Gemini API Key** (tự ẩn sau khi lưu, chỉ hiện `Đã cấu hình • AIza...xxxx`) + nút **"Kiểm tra kết nối AI"**.
+  - Mục gập `<details>` **"Tùy chọn nâng cao (không cần chỉnh)"**: chọn model chính (`gemini-helium`) & dự phòng (`gemini-3.5-flash-lite`).
+- **Bước 3 — Kết nối Telegram & Zalo (2 thẻ song song)**:
+  - Thẻ **Telegram**: công tắc Bật/Tắt + 1 ô dán **Mã Bot Telegram** + 1 nút **"Lưu & Tự động kết nối Telegram"** (server tự kiểm tra token, tự tạo khóa bảo mật và tự đăng ký Webhook; người quản trị không cần thao tác kỹ thuật).
+  - Thẻ **Zalo (`bot.zapps.me`)**: công tắc Bật/Tắt + 1 ô dán **Mã Bot Zalo** + 1 nút **"Lưu & Tự động kết nối Zalo"** (kèm ghi chú ngắn hạn mức miễn phí 3.000 tin/tháng & tối đa 3 nhóm Beta).
+- **Bước 4 — Duyệt nhóm chat & Hỏi thử ngay tại đây**:
+  - **Nhóm đang chờ duyệt**: hướng dẫn 1 dòng *"Vào nhóm chat gõ `/id`, sau đó bấm Tải lại và chọn Cho phép"*. Mỗi dòng có sẵn dropdown email Gmail (điền sẵn từ Bước 1) + nút **"✓ Cho phép"** / **"Bỏ qua"**.
+  - **Nhóm đang hoạt động**: danh sách gọn với nút **"Tạm khóa"** / **"Mở lại"** / **"Xóa"** và cho phép đổi email Gmail của từng nhóm.
+  - **Hộp "Thử hỏi Bot ngay trên web"** (`POST /api/admin/bot-test`): Admin chọn email Gmail giả lập quyền → gõ câu hỏi thử (có sẵn 3 nút câu hỏi mẫu 1-click) → xem ngay câu trả lời của Bot **trước khi** bật cho cả nhóm dùng!
 
 ---
 
