@@ -1466,6 +1466,10 @@ export async function resolveScopedDatasetForBotUser(requestedYear, boundUser, d
   const visibleYears = isAdmin
     ? allYears
     : allYears.filter((yr) => yearMeta[yr]?.status !== 'closed');
+  if (!isAdmin && visibleYears.length === 0) {
+    const reqYr = Number(requestedYear) || allYears[0] || 2026;
+    return { year: reqYr, dataset: null, availableYears: [], fallbackFromClosedYear: reqYr };
+  }
   const availableYears = visibleYears.length ? visibleYears : (allYears.length ? [allYears[0]] : [2026]);
 
   let targetYear = Number(requestedYear) || availableYears[0] || 2026;

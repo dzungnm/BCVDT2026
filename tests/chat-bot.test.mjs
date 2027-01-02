@@ -728,3 +728,264 @@ test('Task 4: createAppServer routes /api/webhooks/telegram and /api/webhooks/za
     await new Promise((resolve) => srv.close(resolve));
   }
 });
+
+test('Final Fix #1: Gemini REST requests include Api-Revision: 2026-05-20 header', async () => {
+  const seenHeaders = [];
+  const { ctrl } = createInMemoryBotEnv(
+    {
+      enabled: true,
+      gemini: { apiKey: 'AIzaTestKeyHeaderCheck' },
+    },
+    async (url, init) => {
+      if (String(url).includes('generativelanguage.googleapis.com')) {
+        seenHeaders.push(init?.headers || {});
+        return new Response(JSON.stringify({
+          id: 'int_hdr_1',
+          steps: [{ type: 'model_output', content: [{ type: 'text', text: 'OK' }] }],
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+  );
+  const res = await ctrl.testGeminiConnection();
+  assert.equal(res.ok, true);
+  assert.equal(seenHeaders.length, 1);
+  assert.equal(seenHeaders[0]['Api-Revision'], '2026-05-20');
+});
+
+test('Final Fix #2: registerWebhook does not mark webhookRegistered on failed setWebhook or Zalo verification.ok === false', async () => {
+  // Case A: setWebhook fails
+  const envFail = createInMemoryBotEnv(
+    {
+      enabled: false,
+      telegram: { enabled: false, botToken: '111:tg_fail_tok' },
+    },
+    async (url) => {
+      if (String(url).endsWith('/getMe')) {
+        return new Response(JSON.stringify({ ok: true, result: { username: 'test_bot' } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: false, description: 'Bad webhook' }), { status: 400 });
+    }
+  );
+  await assert.rejects(
+    () => envFail.ctrl.registerWebhook({ platform: 'telegram', baseUrl: 'https://bcvdt-kv7.cloud.run', actorEmail: 'admin@gmail.com' }),
+    /thất bại/i
+  );
+  const afterFail = await envFail.ctrl.getAdminConfig();
+  assert.equal(afterFail.telegram.webhookRegistered, false);
+  assert.equal(afterFail.telegram.enabled, false);
+
+  // Case B: Zalo returns ok: true but verification.ok: false
+  const envZaloBad = createInMemoryBotEnv(
+    {
+      enabled: false,
+      zalo: { enabled: false, botToken: '222:zalo_fail_tok' },
+    },
+    async (url) => {
+      if (String(url).endsWith('/getMe')) {
+        return new Response(JSON.stringify({ ok: true, result: { display_name: 'Bot Test', account_name: 'bot.test' } }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        ok: true,
+        result: { url: 'https://bcvdt-kv7.cloud.run/api/webhooks/zalo', verification: { ok: false, outcome: 'webhook.http.403', hint: 'Check secret' } },
+      }), { status: 200 });
+    }
+  );
+  await assert.rejects(
+    () => envZaloBad.ctrl.registerWebhook({ platform: 'zalo', baseUrl: 'https://bcvdt-kv7.cloud.run', actorEmail: 'admin@gmail.com' }),
+    /Check secret/i
+  );
+  const afterZaloBad = await envZaloBad.ctrl.getAdminConfig();
+  assert.equal(afterZaloBad.zalo.webhookRegistered, false);
+});
+
+test('Final Fix #3 & #7: ignored chatter skips Firestore botDedup, Tier-2 dedup works across instances, and network error hides bot token', async () => {
+  const sharedStore = new Map();
+  sharedStore.set('botConfig/settings', normalizeBotConfig({
+    enabled: true,
+    gemini: { apiKey: 'AIzaTestKey12345' },
+    telegram: { enabled: true, botToken: '555:SUPER_SECRET_TG_TOKEN', botUsername: 'bcvdt_bot', webhookSecret: 'tg_sec_999' },
+    approvedChats: [
+      { platform: 'telegram', chatId: '-1001', chatType: 'group', title: 'G1', boundEmail: 'tonghop@gmail.com', defaultYear: 2026, active: true },
+    ],
+  }));
+
+  let dedupWrites = 0;
+  let dedupLists = 0;
+  let geminiCalls = 0;
+  const ds = makeMockDataset();
+  const users = [
+    { email: 'tonghop@gmail.com', name: 'TH', role: 'aggregator', units: ['nv1'], allowedUploads: [], extraTabs: [], active: true },
+  ];
+
+  const mkCtrl = (fetchImpl) => createBotController({
+    fsGet: async (col, id) => (sharedStore.has(`${col}/${id}`) ? structuredClone(sharedStore.get(`${col}/${id}`)) : null),
+    fsSet: async (col, id, data) => {
+      if (col === 'botDedup') dedupWrites++;
+      sharedStore.set(`${col}/${id}`, structuredClone(data));
+      return data;
+    },
+    fsDelete: async (col, id) => { sharedStore.delete(`${col}/${id}`); return true; },
+    fsListCollection: async (col) => {
+      if (col === 'botDedup') dedupLists++;
+      return Array.from(sharedStore.entries())
+        .filter(([k]) => k.startsWith(`${col}/`))
+        .map(([k, v]) => ({ id: k.slice(col.length + 1), data: structuredClone(v) }));
+    },
+    getAccessControl: async () => ({ users }),
+    loadScopedDatasetForEmail: async (year, boundUser) => ({ year, dataset: ds, availableYears: [2026], boundUser }),
+    logAudit: async () => {},
+    fetchImpl,
+  });
+
+  const okFetch = async (url) => {
+    if (String(url).includes('generativelanguage.googleapis.com')) {
+      geminiCalls++;
+      return new Response(JSON.stringify({ id: `g_${geminiCalls}`, steps: [{ type: 'model_output', content: [{ type: 'text', text: 'OK' }] }] }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 1 } }), { status: 200 });
+  };
+
+  const ctrlA = mkCtrl(okFetch);
+  const ctrlB = mkCtrl(okFetch); // Separate instance sharing only Firestore store (empty RAM dedup)
+
+  // Un-triggered chatter in group MUST NOT write or list botDedup
+  await ctrlA.handleWebhook('telegram', { 'x-telegram-bot-api-secret-token': 'tg_sec_999' }, {
+    update_id: 9001,
+    message: { message_id: 1, from: { id: 1, first_name: 'A' }, chat: { id: -1001, type: 'supergroup', title: 'G1' }, text: 'chào mọi người' },
+  });
+  assert.equal(dedupWrites, 0, 'ignored chatter must not write botDedup');
+  assert.equal(dedupLists, 0, 'ignored chatter must not list botDedup');
+
+  // Triggered message processed on ctrlA, then retried on ctrlB -> Tier-2 Firestore dedup blocks duplicate!
+  const trigUpdate = {
+    update_id: 9002,
+    message: { message_id: 2, from: { id: 1, first_name: 'A' }, chat: { id: -1001, type: 'supergroup', title: 'G1' }, text: '/hoi tiến độ' },
+  };
+  await ctrlA.handleWebhook('telegram', { 'x-telegram-bot-api-secret-token': 'tg_sec_999' }, trigUpdate);
+  const dupAcrossInstance = await ctrlB.handleWebhook('telegram', { 'x-telegram-bot-api-secret-token': 'tg_sec_999' }, trigUpdate);
+  assert.equal(dupAcrossInstance.body.dedup, true);
+  assert.equal(geminiCalls, 1);
+
+  // Network error inside callPlatformApi must NOT leak SUPER_SECRET_TG_TOKEN
+  const ctrlFailNet = mkCtrl(async (url) => {
+    throw new Error(`fetch failed for ${url}`);
+  });
+  await assert.rejects(
+    () => ctrlFailNet.registerWebhook({ platform: 'telegram', baseUrl: 'https://bcvdt-kv7.cloud.run', actorEmail: 'admin@gmail.com' }),
+    (err) => !String(err.message).includes('SUPER_SECRET_TG_TOKEN')
+  );
+});
+
+test('Final Fix #4: 429 fallback recovers from expired previous_interaction_id AND boundEmail change resets session', async () => {
+  const reqs = [];
+  let n = 0;
+  const { ctrl, store } = createInMemoryBotEnv(
+    {
+      enabled: true,
+      gemini: { apiKey: 'AIzaTestKey1234567890', model: 'gemini-helium', fallbackModel: 'gemini-3.5-flash-lite' },
+      zalo: { enabled: true, botToken: '999:tok', botName: 'Bot BCVDT', webhookSecret: 'z_sec_123' },
+      approvedChats: [
+        { platform: 'zalo', chatId: 'zgr-r4', chatType: 'group', title: 'R4', boundEmail: 'tonghop@gmail.com', defaultYear: 2026, active: true },
+      ],
+    },
+    async (url, init) => {
+      if (String(url).includes('generativelanguage.googleapis.com')) {
+        const b = JSON.parse(init.body);
+        reqs.push(b);
+        n++;
+        // Call 1: primary model 429 while carrying stale prevId
+        if (n === 1) return new Response(JSON.stringify({ error: { message: 'Quota' } }), { status: 429 });
+        // Call 2: fallback model returns 404 because prevId is expired
+        if (n === 2) return new Response(JSON.stringify({ error: { message: 'Not found' } }), { status: 404 });
+        // Call 3: fallback model retried without prevId succeeds!
+        return new Response(JSON.stringify({ id: 'int_ok_3', steps: [{ type: 'model_output', content: [{ type: 'text', text: 'Recovered!' }] }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+  );
+
+  store.set('botSessions/zalo_zgr-r4', {
+    platform: 'zalo', chatId: 'zgr-r4', lastInteractionId: 'expired_prev', lastInteractionAt: new Date().toISOString(), boundEmail: 'tonghop@gmail.com', turnCount: 1,
+  });
+
+  await ctrl.handleWebhook('zalo', { 'x-bot-api-secret-token': 'z_sec_123' }, {
+    event_name: 'message.text.received',
+    message: { message_id: 'f4_1', from: { id: 'u1', display_name: 'U' }, chat: { id: 'zgr-r4', chat_type: 'GROUP' }, text: 'Hỏi 1' },
+  });
+  assert.equal(reqs.length, 3);
+  assert.equal(reqs[0].model, 'gemini-helium');
+  assert.equal(reqs[1].model, 'gemini-3.5-flash-lite');
+  assert.equal(reqs[1].previous_interaction_id, 'expired_prev');
+  assert.equal(reqs[2].model, 'gemini-3.5-flash-lite');
+  assert.equal(reqs[2].previous_interaction_id, undefined);
+
+  // Now change boundEmail on approved chat -> next call MUST NOT send previous_interaction_id
+  const cfg = store.get('botConfig/settings');
+  cfg.approvedChats[0].boundEmail = 'admin@gmail.com';
+  store.set('botConfig/settings', cfg);
+  await ctrl.handleWebhook('zalo', { 'x-bot-api-secret-token': 'z_sec_123' }, {
+    event_name: 'message.text.received',
+    message: { message_id: 'f4_2', from: { id: 'u1', display_name: 'U' }, chat: { id: 'zgr-r4', chat_type: 'GROUP' }, text: 'Hỏi 2' },
+  });
+  assert.equal(reqs[3].previous_interaction_id, undefined);
+});
+
+test('Final Fix #5: bot-tools matches NV1 linkedFromKhvLedger, shared-KHV unit attribution, and matched-only THBC reconcile diff', async () => {
+  const ds = {
+    meta: { fiscal_year: 2026, units: [{ id: 'ALL', label: 'Thái Nguyên' }, { id: 'nv1', label: 'NV 1' }, { id: 'gd1', label: 'PGD 1' }] },
+    projects: [
+      // Shared KHV on nv1, payment happened at gd1 (same code)
+      { code: 'P100', name: 'DA P100', investor: 'CĐT A', unit: 'nv1', khv26: 1000, tt26: 0, khv25: 0, tt25: 0 },
+      { code: 'P100', name: 'DA P100', investor: 'CĐT A', unit: 'gd1', khv26: 0, tt26: 400, khv25: 0, tt25: 0, linkedFromKhvLedger: true },
+      // Project without THBC entry
+      { code: 'P200', name: 'DA P200', investor: 'CĐT B', unit: 'nv1', khv26: 300, tt26: 150, khv25: 0, tt25: 0 },
+    ],
+    thbc: {
+      P100: { khv: 1000, tt: 390 },
+    },
+    tabmis: {},
+  };
+  const ctx = {
+    boundUser: { email: 'admin@gmail.com', isAdmin: true, allowedTabs: ['dashboard', 'reports', 'advances', 'reconcile', 'docs'] },
+    securityPolicy: normalizeSecurityPolicy({ allowReconcile: true, blockTabmisAlways: true }),
+    defaultYear: 2026,
+    loadDatasetForYear: async () => ({ year: 2026, dataset: ds, availableYears: [2026] }),
+  };
+
+  // NV1 KPI includes linkedFromKhvLedger PGD row
+  const nv1Kpi = await executeBotTool('get_overview_kpi', { unit: 'nv1' }, ctx);
+  assert.equal(nv1Kpi.totalDisbursedMillion, 550);
+
+  // Unit comparison attributes P100's 1000 KHV to gd1 (paying unit) without double-counting
+  const comp = await executeBotTool('get_unit_comparison', {}, ctx);
+  const nv1Row = comp.units.find((u) => u.unitId === 'nv1');
+  const gd1Row = comp.units.find((u) => u.unitId === 'gd1');
+  assert.equal(gd1Row.totalKhvMillion, 1000);
+  assert.equal(gd1Row.totalDisbursedMillion, 400);
+  assert.equal(nv1Row.totalKhvMillion, 300);
+  assert.equal(nv1Row.totalDisbursedMillion, 150);
+
+  // Reconcile aggregates P100 across rows (400) vs THBC (390) = +10 diff, ignoring unmatched P200 in totalDiff
+  const rec = await executeBotTool('get_reconcile_summary', {}, ctx);
+  assert.equal(rec.matchedProjectCount, 1);
+  assert.equal(rec.totalDiffDtkbMinusThbcMillion, 10);
+  assert.equal(rec.discrepancies.length, 1);
+  assert.equal(rec.discrepancies[0].diffDtkbMinusThbcMillion, 10);
+});
+
+test('Final Fix #6: resolveScopedDatasetForBotUser blocks non-Admin when all fiscal years are closed', async () => {
+  const deps = {
+    listYearsMeta: async () => ({
+      allYears: [2026],
+      yearMeta: { 2026: { fiscalYear: 2026, status: 'closed' } },
+    }),
+    loadYearChunks: async () => ({ meta: { meta: { fiscal_year: 2026, status: 'closed' } }, projects: { projects: [] }, vouchers: {}, advances: {}, compare: {} }),
+    getAccessControl: async () => ({ allowedReportSources: ['42'], dashboardVisibility: {} }),
+  };
+  const nonAdmin = { email: 'u@gmail.com', role: 'specialist', isAdmin: false, units: ['nv1'], allowedTabs: ['dashboard'] };
+  const res = await resolveScopedDatasetForBotUser(2026, nonAdmin, deps);
+  assert.equal(res.dataset, null);
+  assert.deepEqual(res.availableYears, []);
+  assert.equal(res.fallbackFromClosedYear, 2026);
+});

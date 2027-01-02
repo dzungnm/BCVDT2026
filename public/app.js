@@ -4464,8 +4464,8 @@ async function connectBotPlatform(platform) {
   const origTxt = btn?.textContent || '';
   if (btn) { btn.disabled = true; btn.textContent = 'Đang kết nối…'; }
   try {
-    // Save current token & enable platform first
-    const patch = buildAdminBotPatchFromUi({ enabled: true });
+    // Save current token & enable this platform without overriding global Emergency Kill Switch
+    const patch = buildAdminBotPatchFromUi();
     patch[platform].enabled = true;
     await apiFetch('/api/admin/bot-config', {
       method: 'PUT',
